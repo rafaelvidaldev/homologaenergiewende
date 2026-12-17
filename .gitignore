@@ -35,4 +35,5 @@ Thumbs.db
 # Coverage & temp
 coverage/
 .vercel/
+.turbo/
 .neon
