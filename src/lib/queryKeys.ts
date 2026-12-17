@@ -1,0 +1,37 @@
+import type { StatusHomologacao, TipoEquipamento } from '@/domain/types';
+
+export interface FiltroProjetos {
+  status?: StatusHomologacao | 'todos';
+  busca?: string;
+}
+
+export interface FiltroEquipamentos {
+  tipo?: TipoEquipamento;
+  busca?: string;
+  apenasAtivos?: boolean;
+}
+
+export const queryKeys = {
+  auth: {
+    all: ['auth'] as const,
+    sessao: () => [...queryKeys.auth.all, 'sessao'] as const,
+    perfil: (userId: string) => [...queryKeys.auth.all, 'perfil', userId] as const,
+  },
+  projetos: {
+    all: ['projetos'] as const,
+    lista: (filtros?: FiltroProjetos) => [...queryKeys.projetos.all, 'lista', filtros ?? {}] as const,
+    contadores: () => [...queryKeys.projetos.all, 'contadores'] as const,
+    detalhe: (id: string) => [...queryKeys.projetos.all, 'detalhe', id] as const,
+    historico: (id: string) => [...queryKeys.projetos.all, 'historico', id] as const,
+  },
+  equipamentos: {
+    all: ['equipamentos'] as const,
+    lista: (filtros?: FiltroEquipamentos) =>
+      [...queryKeys.equipamentos.all, 'lista', filtros ?? {}] as const,
+    detalhe: (id: string) => [...queryKeys.equipamentos.all, 'detalhe', id] as const,
+  },
+  anexos: {
+    all: ['anexos'] as const,
+    porProjeto: (projetoId: string) => [...queryKeys.anexos.all, 'projeto', projetoId] as const,
+  },
+} as const;

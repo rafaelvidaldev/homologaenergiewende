@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 40" fill="none" role="img" aria-label="EnergieWende">
+  <rect x="0" y="6" width="28" height="28" rx="8" fill="#0B1E6D" />
+  <circle cx="14" cy="20" r="6" fill="#FFC400" />
+  <text x="38" y="26" font-family="'Plus Jakarta Sans', system-ui, sans-serif" font-size="20" font-weight="700" fill="#0B1E6D" letter-spacing="-0.02em">EnergieWende</text>
+</svg>
