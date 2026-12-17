@@ -1,0 +1,55 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { Client } from 'pg';
+
+function carregarEnvLocal() {
+  const envPath = path.resolve(process.cwd(), '.env.local');
+  if (!fs.existsSync(envPath)) return;
+  const conteudo = fs.readFileSync(envPath, 'utf8');
+  for (const linha of conteudo.split(/\r?\n/)) {
+    const trimmed = linha.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const idx = trimmed.indexOf('=');
+    if (idx === -1) continue;
+    const chave = trimmed.slice(0, idx).trim();
+    const valor = trimmed.slice(idx + 1).trim().replace(/^['"]|['"]$/g, '');
+    if (!process.env[chave]) {
+      process.env[chave] = valor;
+    }
+  }
+}
+
+async function main() {
+  carregarEnvLocal();
+
+  // Best practice Neon: migrations usam conexão direta (não pooled)
+  const conn = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
+  if (!conn) {
+    throw new Error('DATABASE_URL_UNPOOLED / DATABASE_URL não encontrada no .env.local');
+  }
+
+  const schemaPath = path.resolve(process.cwd(), 'db/schema.sql');
+  const sql = fs.readFileSync(schemaPath, 'utf8');
+
+  const client = new Client({
+    connectionString: conn,
+    ssl: { rejectUnauthorized: false },
+  });
+
+  await client.connect();
+  try {
+    await client.query(sql);
+    const { rows } = await client.query<{ tablename: string }>(
+      `select tablename from pg_tables where schemaname = 'public' order by tablename`,
+    );
+    console.log('Schema aplicado com sucesso no Neon Postgres.');
+    console.log('Tabelas em public:', rows.map((r) => r.tablename).join(', '));
+  } finally {
+    await client.end();
+  }
+}
+
+main().catch((err) => {
+  console.error('Erro ao aplicar schema:', err);
+  process.exit(1);
+});

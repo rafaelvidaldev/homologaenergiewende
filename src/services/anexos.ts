@@ -1,9 +1,7 @@
-import type { CategoriaAnexo } from '@/domain/types';
-import { getSupabaseClient } from '@/lib/supabase';
+import { apiRequest } from '@/lib/api';
 
-export const BUCKET_HOMOLOGACAO = 'homologacao';
-export const MAX_TAMANHO_ARQUIVO_BYTES = 25 * 1024 * 1024; // 25 MB
-export const VALIDADE_URL_ASSINADA_SEGUNDOS = 600; // 10 minutos
+// Limite compatível com payload serverless da Vercel (4 MB por arquivo)
+export const MAX_TAMANHO_ARQUIVO_BYTES = 4 * 1024 * 1024;
 
 const MIME_PERMITIDOS = new Set([
   'application/pdf',
@@ -34,7 +32,7 @@ export function sanitizarNomeArquivo(nome: string): string {
 
 export function validarArquivoUpload(file: File, apenasPdf = false): void {
   if (file.size > MAX_TAMANHO_ARQUIVO_BYTES) {
-    throw new Error('O arquivo excede o limite máximo de 25 MB.');
+    throw new Error('O arquivo excede o limite de 4 MB por envio.');
   }
 
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
@@ -61,84 +59,55 @@ export function ehImagemMime(mimeType: string, nomeArquivo = ''): boolean {
   return ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'].includes(ext);
 }
 
+export function arquivoParaBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = typeof reader.result === 'string' ? reader.result : '';
+      const idx = res.indexOf(',');
+      resolve(idx >= 0 ? res.slice(idx + 1) : res);
+    };
+    reader.onerror = () => reject(new Error('Falha ao ler arquivo selecionado.'));
+    reader.readAsDataURL(file);
+  });
+}
+
 export async function uploadArquivoEquipamento(
   equipamentoId: string,
   tipoArquivo: 'datasheet' | 'certificado',
   file: File,
 ): Promise<string> {
   validarArquivoUpload(file, true);
+  const conteudoBase64 = await arquivoParaBase64(file);
 
-  const supabase = getSupabaseClient();
-  const nomeSanitizado = sanitizarNomeArquivo(file.name);
-  const path = `equipamentos/${equipamentoId}/${tipoArquivo}/${crypto.randomUUID()}-${nomeSanitizado}`;
-
-  const { error } = await supabase.storage.from(BUCKET_HOMOLOGACAO).upload(path, file, {
-    contentType: file.type || 'application/pdf',
-    upsert: false,
+  const data = await apiRequest<{ path: string }>('/api/arquivos', {
+    method: 'POST',
+    body: JSON.stringify({
+      action: 'upload_equipamento',
+      equipamentoId,
+      tipoArquivo,
+      nomeOriginal: file.name,
+      mimeType: file.type || 'application/pdf',
+      conteudoBase64,
+    }),
   });
 
-  if (error) {
-    throw new Error(`Não foi possível enviar o arquivo: ${error.message}`);
-  }
-
-  return path;
+  return data.path;
 }
 
-export async function uploadArquivoProjetoStorage(
-  projetoId: string,
-  categoria: CategoriaAnexo,
-  file: File,
-): Promise<string> {
-  validarArquivoUpload(file, false);
-
-  const supabase = getSupabaseClient();
-  const nomeSanitizado = sanitizarNomeArquivo(file.name);
-  const path = `projetos/${projetoId}/${categoria}/${crypto.randomUUID()}-${nomeSanitizado}`;
-
-  const { error } = await supabase.storage.from(BUCKET_HOMOLOGACAO).upload(path, file, {
-    contentType: file.type || 'application/octet-stream',
-    upsert: false,
+export async function obterUrlAssinada(path: string): Promise<string> {
+  const data = await apiRequest<{ url: string }>('/api/arquivos', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'assinar', path }),
   });
-
-  if (error) {
-    throw new Error(`Não foi possível enviar o anexo: ${error.message}`);
-  }
-
-  return path;
-}
-
-export async function obterUrlAssinada(
-  path: string,
-  validadeSegundos = VALIDADE_URL_ASSINADA_SEGUNDOS,
-): Promise<string> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase.storage
-    .from(BUCKET_HOMOLOGACAO)
-    .createSignedUrl(path, validadeSegundos);
-
-  if (error || !data?.signedUrl) {
-    throw new Error('Não foi possível gerar o link temporário do arquivo.');
-  }
-
-  return data.signedUrl;
+  return data.url;
 }
 
 export async function baixarBlobAssinado(path: string): Promise<Blob> {
   const url = await obterUrlAssinada(path);
-  const response = await fetch(url);
+  const response = await fetch(url, { credentials: 'include' });
   if (!response.ok) {
-    throw new Error('Falha ao baixar arquivo do armazenamento.');
+    throw new Error('Falha ao baixar arquivo do servidor.');
   }
   return response.blob();
-}
-
-export async function removerArquivosStorage(paths: string[]): Promise<void> {
-  const limpos = paths.filter(Boolean);
-  if (limpos.length === 0) return;
-
-  const supabase = getSupabaseClient();
-  const { error } = await supabase.storage.from(BUCKET_HOMOLOGACAO).remove(limpos);
-  if (error) {
-    throw new Error(`Não foi possível remover arquivos do armazenamento: ${error.message}`);
-  }
 }

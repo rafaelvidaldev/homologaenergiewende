@@ -5,8 +5,8 @@ import type {
   TipoInversor,
   TipoLigacao,
 } from '@/domain/types';
+import { apiRequest } from '@/lib/api';
 import type { FiltroEquipamentos } from '@/lib/queryKeys';
-import { getSupabaseClient } from '@/lib/supabase';
 
 export interface EquipamentoInput {
   tipo: TipoEquipamento;
@@ -28,107 +28,36 @@ export interface EquipamentoInput {
 export async function listarEquipamentos(
   filtros: FiltroEquipamentos = {},
 ): Promise<Equipamento[]> {
-  const supabase = getSupabaseClient();
-  let query = supabase
-    .from('equipamentos')
-    .select('*')
-    .order('ativo', { ascending: false })
-    .order('marca', { ascending: true })
-    .order('modelo', { ascending: true });
-
-  if (filtros.tipo) {
-    query = query.eq('tipo', filtros.tipo);
-  }
-
-  if (filtros.apenasAtivos) {
-    query = query.eq('ativo', true);
-  }
-
-  const { data, error } = await query;
-  if (error) {
-    throw new Error(`Erro ao carregar equipamentos: ${error.message}`);
-  }
-
-  let lista = (data ?? []) as Equipamento[];
-  const termo = filtros.busca?.trim().toLowerCase();
-  if (termo) {
-    lista = lista.filter((eq) =>
-      [eq.marca, eq.modelo, eq.codigo ?? '', eq.registro_inmetro ?? '']
-        .join(' ')
-        .toLowerCase()
-        .includes(termo),
-    );
-  }
-
-  return lista;
+  const params = new URLSearchParams();
+  if (filtros.tipo) params.set('tipo', filtros.tipo);
+  if (filtros.apenasAtivos) params.set('apenasAtivos', 'true');
+  if (filtros.busca?.trim()) params.set('busca', filtros.busca.trim());
+  const qs = params.toString();
+  return apiRequest<Equipamento[]>(`/api/equipamentos${qs ? `?${qs}` : ''}`);
 }
 
 export async function criarEquipamento(input: EquipamentoInput): Promise<Equipamento> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase
-    .from('equipamentos')
-    .insert({
-      tipo: input.tipo,
-      marca: input.marca.trim(),
-      modelo: input.modelo.trim(),
-      codigo: input.codigo?.trim() || null,
-      registro_inmetro: input.registro_inmetro?.trim() || null,
-      potencia_wp: input.tipo === 'modulo' ? input.potencia_wp ?? null : null,
-      potencia_nominal_kw:
-        input.tipo === 'inversor' || input.tipo === 'bateria'
-          ? input.potencia_nominal_kw ?? null
-          : null,
-      tipo_inversor: input.tipo === 'inversor' ? input.tipo_inversor ?? null : null,
-      fases: input.tipo === 'inversor' ? input.fases ?? null : null,
-      capacidade_kwh: input.tipo === 'bateria' ? input.capacidade_kwh ?? null : null,
-      tensao_nominal_v: input.tipo === 'bateria' ? input.tensao_nominal_v ?? null : null,
-      tecnologia: input.tipo === 'bateria' ? input.tecnologia?.trim() || null : null,
-      datasheet_path: input.datasheet_path ?? null,
-      certificado_inmetro_path: input.certificado_inmetro_path ?? null,
-    })
-    .select('*')
-    .single();
-
-  if (error || !data) {
-    throw new Error(`Erro ao cadastrar equipamento: ${error?.message ?? 'desconhecido'}`);
-  }
-
-  return data as Equipamento;
+  return apiRequest<Equipamento>('/api/equipamentos', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
 }
 
 export async function atualizarEquipamento(
   id: string,
   input: Partial<EquipamentoInput>,
 ): Promise<Equipamento> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase
-    .from('equipamentos')
-    .update(input)
-    .eq('id', id)
-    .select('*')
-    .single();
-
-  if (error || !data) {
-    throw new Error(`Erro ao atualizar equipamento: ${error?.message ?? 'desconhecido'}`);
-  }
-
-  return data as Equipamento;
+  return apiRequest<Equipamento>(`/api/equipamentos?id=${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
 }
 
 export async function alternarAtivoEquipamento(id: string, ativo: boolean): Promise<Equipamento> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase
-    .from('equipamentos')
-    .update({ ativo })
-    .eq('id', id)
-    .select('*')
-    .single();
-
-  if (error || !data) {
-    throw new Error(`Erro ao alterar status do equipamento: ${error?.message ?? 'desconhecido'}`);
-  }
-
-  return data as Equipamento;
+  return apiRequest<Equipamento>(`/api/equipamentos?id=${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ ativo }),
+  });
 }
 
 export function gerarSnapshotEquipamento(eq: Equipamento): EquipamentoSnapshot {

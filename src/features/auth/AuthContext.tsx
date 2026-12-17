@@ -1,8 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  assinarMudancaAuth,
-  buscarPerfil,
   obterSessaoEPerfil,
   sair as sairService,
   type SessaoAutenticada,
@@ -37,26 +35,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void recarregarSessao();
-
-    const cancelar = assinarMudancaAuth((session) => {
-      if (!session?.user) {
-        setSessao(null);
-        setCarregando(false);
-        return;
-      }
-
-      void buscarPerfil(session.user.id).then(async (perfil) => {
-        if (!perfil) {
-          await sairService();
-          setSessao(null);
-        } else {
-          setSessao({ user: session.user, perfil });
-        }
-        setCarregando(false);
-      });
-    });
-
-    return cancelar;
   }, [recarregarSessao]);
 
   const sair = useCallback(async () => {

@@ -1,4 +1,3 @@
-import { calcularPotencias } from '@/domain/potencias';
 import type {
   CategoriaAnexo,
   EquipamentoSnapshot,
@@ -13,10 +12,10 @@ import type {
   TipoPessoa,
   TipoTelhado,
 } from '@/domain/types';
+import { apiRequest } from '@/lib/api';
 import { obterEnv } from '@/lib/env';
 import type { FiltroProjetos } from '@/lib/queryKeys';
-import { getSupabaseClient } from '@/lib/supabase';
-import { removerArquivosStorage, uploadArquivoProjetoStorage } from './anexos';
+import { arquivoParaBase64, validarArquivoUpload } from './anexos';
 
 export interface ProjetoResumoLista extends Projeto {
   potenciaModulosKwp: number;
@@ -69,23 +68,6 @@ export interface AtualizarHomologacaoInput {
   comentario?: string | null;
 }
 
-interface ProjetoComItensRaw extends Projeto {
-  projeto_itens?: { quantidade: number; snapshot: EquipamentoSnapshot }[];
-}
-
-function enriquecerComPotencia(rows: ProjetoComItensRaw[]): ProjetoResumoLista[] {
-  return rows.map((row) => {
-    const itens = row.projeto_itens ?? [];
-    const potencias = calcularPotencias(itens);
-    const { projeto_itens: _omit, ...projeto } = row;
-    void _omit;
-    return {
-      ...projeto,
-      potenciaModulosKwp: potencias.potenciaModulosKwp,
-    };
-  });
-}
-
 function filtrarProjetosEmMemoria(
   lista: ProjetoResumoLista[],
   filtros: FiltroProjetos,
@@ -113,101 +95,29 @@ function filtrarProjetosEmMemoria(
 export async function listarProjetosAdmin(
   filtros: FiltroProjetos = {},
 ): Promise<ProjetoResumoLista[]> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase
-    .from('projetos')
-    .select('*, projeto_itens(quantidade, snapshot)')
-    .order('updated_at', { ascending: false });
-
-  if (error) {
-    throw new Error(`Erro ao carregar projetos: ${error.message}`);
-  }
-
-  const enriquecidos = enriquecerComPotencia((data ?? []) as ProjetoComItensRaw[]);
-  return filtrarProjetosEmMemoria(enriquecidos, filtros);
+  const lista = await apiRequest<ProjetoResumoLista[]>('/api/projetos?escopo=admin');
+  return filtrarProjetosEmMemoria(lista, filtros);
 }
 
 export async function listarProjetosPainel(
   filtros: FiltroProjetos = {},
 ): Promise<ProjetoResumoLista[]> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase
-    .from('projetos')
-    .select('*, projeto_itens(quantidade, snapshot)')
-    .neq('status', 'rascunho')
-    .order('enviado_em', { ascending: false, nullsFirst: false })
-    .order('created_at', { ascending: false });
-
-  if (error) {
-    throw new Error(`Erro ao carregar projetos: ${error.message}`);
-  }
-
-  const enriquecidos = enriquecerComPotencia((data ?? []) as ProjetoComItensRaw[]);
-  return filtrarProjetosEmMemoria(enriquecidos, filtros);
+  const lista = await apiRequest<ProjetoResumoLista[]>('/api/projetos?escopo=painel');
+  return filtrarProjetosEmMemoria(lista, filtros);
 }
 
 export async function obterProjetoDetalhe(id: string): Promise<ProjetoDetalheCompleto> {
-  const supabase = getSupabaseClient();
-
-  const [projRes, itensRes, anexosRes, histRes] = await Promise.all([
-    supabase.from('projetos').select('*').eq('id', id).single(),
-    supabase.from('projeto_itens').select('*').eq('projeto_id', id).order('created_at', { ascending: true }),
-    supabase.from('projeto_anexos').select('*').eq('projeto_id', id).order('created_at', { ascending: false }),
-    supabase
-      .from('projeto_historico')
-      .select('*')
-      .eq('projeto_id', id)
-      .order('created_at', { ascending: false }),
-  ]);
-
-  if (projRes.error || !projRes.data) {
-    throw new Error('Projeto não encontrado ou sem permissão de acesso.');
-  }
-  if (itensRes.error) {
-    throw new Error(`Erro ao carregar equipamentos do projeto: ${itensRes.error.message}`);
-  }
-  if (anexosRes.error) {
-    throw new Error(`Erro ao carregar anexos do projeto: ${anexosRes.error.message}`);
-  }
-  if (histRes.error) {
-    throw new Error(`Erro ao carregar histórico do projeto: ${histRes.error.message}`);
-  }
-
-  return {
-    projeto: projRes.data as Projeto,
-    itens: (itensRes.data ?? []) as ProjetoItem[],
-    anexos: (anexosRes.data ?? []) as ProjetoAnexo[],
-    historico: (histRes.data ?? []) as ProjetoHistorico[],
-  };
+  return apiRequest<ProjetoDetalheCompleto>(`/api/projetos?id=${encodeURIComponent(id)}`);
 }
 
 export async function criarProjeto(
   payload: ProjetoSalvarPayload,
   itens: ItemProjetoInput[],
 ): Promise<Projeto> {
-  const supabase = getSupabaseClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  const { data, error } = await supabase
-    .from('projetos')
-    .insert({
-      ...payload,
-      codigo: '',
-      status: 'rascunho',
-      created_by: user?.id ?? null,
-    })
-    .select('*')
-    .single();
-
-  if (error || !data) {
-    throw new Error(`Erro ao criar projeto: ${error?.message ?? 'desconhecido'}`);
-  }
-
-  const projeto = data as Projeto;
-  await salvarItensProjeto(projeto.id, itens);
-  return projeto;
+  return apiRequest<Projeto>('/api/projetos', {
+    method: 'POST',
+    body: JSON.stringify({ payload, itens }),
+  });
 }
 
 export async function atualizarProjeto(
@@ -215,71 +125,17 @@ export async function atualizarProjeto(
   payload: ProjetoSalvarPayload,
   itens: ItemProjetoInput[],
 ): Promise<Projeto> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase
-    .from('projetos')
-    .update(payload)
-    .eq('id', id)
-    .select('*')
-    .single();
-
-  if (error || !data) {
-    throw new Error(`Erro ao salvar projeto: ${error?.message ?? 'desconhecido'}`);
-  }
-
-  await salvarItensProjeto(id, itens);
-  return data as Projeto;
-}
-
-export async function salvarItensProjeto(
-  projetoId: string,
-  itens: ItemProjetoInput[],
-): Promise<void> {
-  const supabase = getSupabaseClient();
-
-  const { error: deleteErr } = await supabase
-    .from('projeto_itens')
-    .delete()
-    .eq('projeto_id', projetoId);
-
-  if (deleteErr) {
-    throw new Error(`Erro ao atualizar lista de equipamentos: ${deleteErr.message}`);
-  }
-
-  const validos = itens.filter((i) => i.quantidade > 0);
-  if (validos.length === 0) return;
-
-  const { error: insertErr } = await supabase.from('projeto_itens').insert(
-    validos.map((item) => ({
-      projeto_id: projetoId,
-      equipamento_id: item.equipamento_id,
-      quantidade: item.quantidade,
-      snapshot: item.snapshot,
-    })),
-  );
-
-  if (insertErr) {
-    throw new Error(`Erro ao salvar equipamentos do projeto: ${insertErr.message}`);
-  }
+  return apiRequest<Projeto>(`/api/projetos?id=${encodeURIComponent(id)}`, {
+    method: 'PUT',
+    body: JSON.stringify({ payload, itens }),
+  });
 }
 
 export async function enviarProjetoParaEngenheiro(id: string): Promise<Projeto> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase
-    .from('projetos')
-    .update({
-      status: 'enviado',
-      enviado_em: new Date().toISOString(),
-    })
-    .eq('id', id)
-    .select('*')
-    .single();
-
-  if (error || !data) {
-    throw new Error(`Erro ao enviar projeto: ${error?.message ?? 'desconhecido'}`);
-  }
-
-  return data as Projeto;
+  return apiRequest<Projeto>(`/api/projetos?id=${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ action: 'enviar' }),
+  });
 }
 
 export async function alterarStatusAdmin(
@@ -287,118 +143,86 @@ export async function alterarStatusAdmin(
   status: StatusHomologacao,
   pendencia?: string | null,
 ): Promise<Projeto> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase
-    .from('projetos')
-    .update({
-      status,
-      pendencia: pendencia?.trim() || null,
-    })
-    .eq('id', id)
-    .select('*')
-    .single();
-
-  if (error || !data) {
-    throw new Error(`Erro ao alterar status: ${error?.message ?? 'desconhecido'}`);
-  }
-
-  return data as Projeto;
+  return apiRequest<Projeto>(`/api/projetos?id=${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ action: 'alterar_status', status, pendencia: pendencia ?? null }),
+  });
 }
 
 export async function cancelarProjeto(id: string): Promise<Projeto> {
-  return alterarStatusAdmin(id, 'cancelado');
+  return apiRequest<Projeto>(`/api/projetos?id=${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ action: 'cancelar' }),
+  });
 }
 
-export async function excluirRascunho(id: string, anexos: ProjetoAnexo[]): Promise<void> {
-  const supabase = getSupabaseClient();
-  const paths = anexos.map((a) => a.path);
-
-  if (paths.length > 0) {
-    await removerArquivosStorage(paths);
-  }
-
-  const { error } = await supabase
-    .from('projetos')
-    .delete()
-    .eq('id', id)
-    .eq('status', 'rascunho');
-
-  if (error) {
-    throw new Error(`Não foi possível excluir o rascunho: ${error.message}`);
-  }
+export async function excluirRascunho(id: string, _anexos: ProjetoAnexo[]): Promise<void> {
+  void _anexos;
+  await apiRequest(`/api/projetos?id=${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
 }
 
 export async function adicionarAnexoProjeto(
   projetoId: string,
   categoria: CategoriaAnexo,
   file: File,
-  papel: Papel,
+  _papel: Papel,
 ): Promise<ProjetoAnexo> {
-  const path = await uploadArquivoProjetoStorage(projetoId, categoria, file);
-  const supabase = getSupabaseClient();
+  void _papel;
+  validarArquivoUpload(file, false);
+  const conteudoBase64 = await arquivoParaBase64(file);
 
-  const { data, error } = await supabase
-    .from('projeto_anexos')
-    .insert({
-      projeto_id: projetoId,
+  return apiRequest<ProjetoAnexo>('/api/arquivos', {
+    method: 'POST',
+    body: JSON.stringify({
+      action: 'upload_anexo',
+      projetoId,
       categoria,
-      nome_original: file.name,
-      path,
-      tamanho_bytes: file.size,
-      mime_type: file.type || 'application/octet-stream',
-      enviado_por_papel: papel,
-    })
-    .select('*')
-    .single();
-
-  if (error || !data) {
-    await removerArquivosStorage([path]).catch(() => undefined);
-    throw new Error(`Erro ao registrar anexo: ${error?.message ?? 'desconhecido'}`);
-  }
-
-  return data as ProjetoAnexo;
+      nomeOriginal: file.name,
+      mimeType: file.type || 'application/octet-stream',
+      conteudoBase64,
+    }),
+  });
 }
 
 export async function excluirAnexoProjeto(anexo: ProjetoAnexo): Promise<void> {
-  const supabase = getSupabaseClient();
-  await removerArquivosStorage([anexo.path]);
-
-  const { error } = await supabase.from('projeto_anexos').delete().eq('id', anexo.id);
-  if (error) {
-    throw new Error(`Erro ao excluir anexo: ${error.message}`);
-  }
+  await apiRequest(`/api/arquivos?anexoId=${encodeURIComponent(anexo.id)}`, {
+    method: 'DELETE',
+  });
 }
 
 export async function marcarVisto(projetoId: string): Promise<void> {
-  const supabase = getSupabaseClient();
-  await supabase.rpc('marcar_visto', { p_projeto_id: projetoId });
+  await apiRequest(`/api/projetos?id=${encodeURIComponent(projetoId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ action: 'marcar_visto' }),
+  });
 }
 
 export async function atualizarHomologacao(input: AtualizarHomologacaoInput): Promise<Projeto> {
-  const supabase = getSupabaseClient();
-  const { data, error } = await supabase.rpc('atualizar_homologacao', {
-    p_projeto_id: input.projetoId,
-    p_status: input.status,
-    p_pendencia: input.pendencia ?? null,
-    p_protocolo: input.protocolo ?? null,
-    p_data_protocolo: input.dataProtocolo || null,
-    p_comentario: input.comentario ?? null,
+  return apiRequest<Projeto>(`/api/projetos?id=${encodeURIComponent(input.projetoId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      action: 'atualizar_homologacao',
+      status: input.status,
+      pendencia: input.pendencia ?? null,
+      protocolo: input.protocolo ?? null,
+      dataProtocolo: input.dataProtocolo || null,
+      comentario: input.comentario ?? null,
+    }),
   });
-
-  if (error || !data) {
-    throw new Error(error?.message ?? 'Não foi possível atualizar a homologação.');
-  }
-
-  return data as Projeto;
 }
 
-export function montarLinkWhatsAppEngenheiro(projeto: Pick<Projeto, 'id' | 'codigo' | 'nome' | 'cidade'>): string {
+export function montarLinkWhatsAppEngenheiro(
+  projeto: Pick<Projeto, 'id' | 'codigo' | 'nome' | 'cidade'>,
+): string {
   const { VITE_ENGENHEIRO_WHATSAPP, VITE_APP_URL } = obterEnv();
   const primeiroNome = projeto.nome.trim().split(/\s+/)[0] || 'Cliente';
   const cidade = projeto.cidade.trim() || 'SC';
   const baseUrl = VITE_APP_URL.replace(/\/+$/, '');
   const mensagem = `Novo projeto para homologar: ${projeto.codigo} – ${primeiroNome} – ${cidade}. ${baseUrl}/painel/projetos/${projeto.id}`;
-  return `https://wa.me/${VITE_ENGENHEIRO_WHATSAPP}?text=${encodeURIComponent(mensagem)}`;
+  const numero = VITE_ENGENHEIRO_WHATSAPP ? `/${VITE_ENGENHEIRO_WHATSAPP}` : '';
+  return `https://wa.me${numero}?text=${encodeURIComponent(mensagem)}`;
 }
 
 export interface ViaCepResposta {
