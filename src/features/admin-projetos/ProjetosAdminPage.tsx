@@ -1,16 +1,29 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { Plus, Search } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, Clock, CloudOff, Plus, Search, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { mascararDocumento } from '@/domain/documento';
 import {
   formatarData,
+  formatarDataHora,
   formatarNumero,
   LABEL_STATUS_HOMOLOGACAO,
 } from '@/domain/formatadores';
 import type { StatusHomologacao } from '@/domain/types';
 import { queryKeys } from '@/lib/queryKeys';
-import { listarProjetosAdmin, type ProjetoResumoLista } from '@/services/projetos';
+import {
+  limparAnexosOfflineDoRascunho,
+  listarRascunhosLocais,
+  removerRascunhoLocal,
+  type RascunhoLocalDados,
+} from '@/lib/rascunhoLocal';
+import { useStatusConexao } from '@/lib/useStatusConexao';
+import {
+  excluirRascunho,
+  listarProjetosAdmin,
+  type ProjetoResumoLista,
+} from '@/services/projetos';
 import { Botao } from '@/components/ui/Botao';
 import { EstadoVazio, SkeletonBloco } from '@/components/ui/EstadoVazio';
 import { LayoutAdmin } from '@/components/ui/Layout';
@@ -41,8 +54,20 @@ function foiAtualizadoPeloEngenheiro(projeto: ProjetoResumoLista): boolean {
 }
 
 export function ProjetosAdminPage() {
+  const queryClient = useQueryClient();
+  const online = useStatusConexao();
   const [statusFiltro, setStatusFiltro] = useState<StatusHomologacao | 'todos'>('todos');
   const [busca, setBusca] = useState('');
+  const [rascunhosLocais, setRascunhosLocais] = useState<RascunhoLocalDados[]>([]);
+
+  const recarregarLocais = useCallback(async () => {
+    const lista = await listarRascunhosLocais();
+    setRascunhosLocais(lista);
+  }, []);
+
+  useEffect(() => {
+    void recarregarLocais();
+  }, [recarregarLocais]);
 
   const { data: todosProjetos = [], isLoading, isError } = useQuery({
     queryKey: queryKeys.projetos.lista({ status: 'todos', busca: '' }),
@@ -57,6 +82,28 @@ export function ProjetosAdminPage() {
     return mapa;
   }, [todosProjetos]);
 
+  const rascunhosServidor = useMemo(
+    () => todosProjetos.filter((p) => p.status === 'rascunho'),
+    [todosProjetos],
+  );
+
+  // Rascunhos criados localmente/offline que ainda não existem no servidor
+  const rascunhosSomenteLocais = useMemo(
+    () => rascunhosLocais.filter((r) => !r.projetoIdServidor && r.chave.startsWith('novo:')),
+    [rascunhosLocais],
+  );
+
+  // Revisões locais em projetos já enviados
+  const revisoesLocaisPorProjetoId = useMemo(() => {
+    const mapa = new Map<string, RascunhoLocalDados>();
+    for (const r of rascunhosLocais) {
+      if (r.projetoIdServidor && r.modoRevisao) {
+        mapa.set(r.projetoIdServidor, r);
+      }
+    }
+    return mapa;
+  }, [rascunhosLocais]);
+
   const projetosFiltrados = useMemo(() => {
     return todosProjetos.filter((p) => {
       if (statusFiltro !== 'todos' && p.status !== statusFiltro) return false;
@@ -70,9 +117,52 @@ export function ProjetosAdminPage() {
     });
   }, [todosProjetos, statusFiltro, busca]);
 
+  async function handleExcluirRascunhoLocal(rascunho: RascunhoLocalDados) {
+    if (!window.confirm('Excluir este rascunho local permanentemente deste aparelho?')) return;
+    removerRascunhoLocal(rascunho.chave);
+    await limparAnexosOfflineDoRascunho(rascunho.chave);
+    await recarregarLocais();
+    toast.success('Rascunho local excluído.');
+  }
+
+  async function handleExcluirRascunhoServidor(projeto: ProjetoResumoLista) {
+    if (
+      !window.confirm(
+        `Excluir permanentemente o rascunho ${projeto.codigo}${projeto.nome ? ` (${projeto.nome})` : ''}?`,
+      )
+    ) {
+      return;
+    }
+    try {
+      await excluirRascunho(projeto.id, []);
+      removerRascunhoLocal(`projeto:${projeto.id}`);
+      await limparAnexosOfflineDoRascunho(`projeto:${projeto.id}`);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
+      await recarregarLocais();
+      toast.success('Rascunho excluído.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao excluir rascunho.');
+    }
+  }
+
+  const totalRascunhos = rascunhosServidor.length + rascunhosSomenteLocais.length;
+
   return (
     <LayoutAdmin>
       <div className="space-y-6">
+        {!online && (
+          <div
+            role="status"
+            className="flex items-center gap-2.5 rounded-[16px] border border-sol bg-sol-claro px-4 py-3 text-sm text-texto"
+          >
+            <CloudOff className="h-4 w-4 shrink-0" />
+            <span>
+              <strong>Sem conexão.</strong> Você ainda pode abrir um novo projeto ou continuar um
+              rascunho salvo localmente neste aparelho.
+            </span>
+          </div>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-azul">Projetos de homologação</h1>
@@ -88,8 +178,118 @@ export function ProjetosAdminPage() {
           </Link>
         </div>
 
+        {/* Seção dedicada de recuperação de rascunhos */}
+        {totalRascunhos > 0 && (
+          <section
+            aria-label="Projetos em rascunho"
+            className="rounded-[16px] border border-linha bg-nevoa p-5"
+          >
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-azul">
+                  Rascunhos em andamento ({totalRascunhos})
+                </h2>
+                <p className="text-xs text-texto/70">
+                  Continue de onde parou sem perder dados preenchidos ou anexos.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {rascunhosSomenteLocais.map((r) => {
+                const localId = r.chave.replace(/^novo:/, '');
+                return (
+                  <div
+                    key={r.chave}
+                    className="flex flex-col justify-between gap-3 rounded-[12px] border border-sol bg-white p-4"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <SeloDestaque texto="Salvo localmente (offline)" variante="novo" />
+                        <span className="inline-flex items-center gap-1 text-xs text-texto/65">
+                          <Clock className="h-3.5 w-3.5" />
+                          {formatarDataHora(r.salvoEm)}
+                        </span>
+                      </div>
+                      <h3 className="mt-2 text-sm font-bold text-texto">
+                        {r.payload.nome || 'Novo rascunho sem nome'}
+                      </h3>
+                      <p className="text-xs text-texto/70">
+                        {r.payload.cidade ? `${r.payload.cidade}/${r.payload.uf}` : 'Endereço ainda não preenchido'}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 border-t border-linha/60 pt-2.5">
+                      <Botao
+                        variante="fantasma"
+                        tamanho="sm"
+                        onClick={() => void handleExcluirRascunhoLocal(r)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5 text-red-700" />
+                        Excluir
+                      </Botao>
+                      <Link to={`/admin/projetos/novo?rascunho=${encodeURIComponent(localId)}`}>
+                        <Botao tamanho="sm">
+                          Continuar
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </Botao>
+                      </Link>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {rascunhosServidor.map((proj) => (
+                <div
+                  key={proj.id}
+                  className="flex flex-col justify-between gap-3 rounded-[12px] border border-linha bg-white p-4"
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-semibold text-azul">
+                        {proj.codigo}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-xs text-texto/65">
+                        <Clock className="h-3.5 w-3.5" />
+                        Salvo em {formatarDataHora(proj.updated_at)}
+                      </span>
+                    </div>
+                    <h3 className="mt-1.5 text-sm font-bold text-texto">
+                      {proj.nome || 'Rascunho sem nome'}
+                    </h3>
+                    <p className="text-xs text-texto/70">
+                      {proj.cidade ? `${proj.cidade}/${proj.uf}` : 'Cidade não informada'}
+                      {proj.numero_uc ? ` · UC ${proj.numero_uc}` : ''}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2 border-t border-linha/60 pt-2.5">
+                    <Botao
+                      variante="fantasma"
+                      tamanho="sm"
+                      onClick={() => void handleExcluirRascunhoServidor(proj)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5 text-red-700" />
+                      Excluir
+                    </Botao>
+                    <Link to={`/admin/projetos/${proj.id}`}>
+                      <Botao tamanho="sm">
+                        Continuar
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Botao>
+                    </Link>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
         {/* Bento de contadores clicáveis */}
-        <section aria-label="Resumo por status" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <section
+          aria-label="Resumo por status"
+          className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
+        >
           {CONTADORES_BENTO.map((item) => {
             const qtd = contagens.get(item.status) ?? 0;
             const ativo = statusFiltro === item.status;
@@ -157,7 +357,11 @@ export function ProjetosAdminPage() {
         ) : isError ? (
           <EstadoVazio
             titulo="Não foi possível carregar os projetos"
-            descricao="Verifique sua conexão e tente novamente."
+            descricao={
+              online
+                ? 'Verifique sua conexão e tente novamente.'
+                : 'Você está offline. Use a seção de rascunhos acima ou clique em "Novo projeto" para trabalhar offline.'
+            }
           />
         ) : projetosFiltrados.length === 0 ? (
           <EstadoVazio
@@ -192,6 +396,8 @@ export function ProjetosAdminPage() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {projetosFiltrados.map((projeto) => {
               const atualizadoEng = foiAtualizadoPeloEngenheiro(projeto);
+              const temRevisaoLocal = revisoesLocaisPorProjetoId.has(projeto.id);
+
               return (
                 <Link
                   key={projeto.id}
@@ -210,9 +416,14 @@ export function ProjetosAdminPage() {
                     <SeloStatus status={projeto.status} />
                   </div>
 
-                  {atualizadoEng && (
-                    <div className="mt-2">
-                      <SeloDestaque texto="Atualizado pelo engenheiro" variante="atualizado" />
+                  {(atualizadoEng || temRevisaoLocal) && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {atualizadoEng && (
+                        <SeloDestaque texto="Atualizado pelo engenheiro" variante="atualizado" />
+                      )}
+                      {temRevisaoLocal && (
+                        <SeloDestaque texto="Revisão em rascunho" variante="novo" />
+                      )}
                     </div>
                   )}
 

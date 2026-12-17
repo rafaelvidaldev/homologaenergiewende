@@ -7,6 +7,10 @@ interface ModalProps {
   onFechar: () => void;
   children: ReactNode;
   largura?: 'md' | 'lg' | 'xl';
+  /** Impede fechar ao clicar fora do modal para evitar perda acidental de dados */
+  fecharAoClicarFora?: boolean;
+  /** Solicita confirmação ao fechar quando há dados alterados no modal */
+  temAlteracoesPendentes?: boolean;
 }
 
 const LARGURAS = {
@@ -15,15 +19,43 @@ const LARGURAS = {
   xl: 'max-w-4xl',
 };
 
-export function Modal({ aberto, titulo, onFechar, children, largura = 'lg' }: ModalProps) {
+export function Modal({
+  aberto,
+  titulo,
+  onFechar,
+  children,
+  largura = 'lg',
+  fecharAoClicarFora = false,
+  temAlteracoesPendentes = false,
+}: ModalProps) {
+  function tentarFechar() {
+    if (
+      temAlteracoesPendentes &&
+      !window.confirm('Existem dados preenchidos que não foram salvos. Deseja fechar mesmo assim?')
+    ) {
+      return;
+    }
+    onFechar();
+  }
+
   useEffect(() => {
     if (!aberto) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onFechar();
+      if (e.key === 'Escape') {
+        if (
+          temAlteracoesPendentes &&
+          !window.confirm(
+            'Existem dados preenchidos que não foram salvos. Deseja fechar mesmo assim?',
+          )
+        ) {
+          return;
+        }
+        onFechar();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [aberto, onFechar]);
+  }, [aberto, onFechar, temAlteracoesPendentes]);
 
   if (!aberto) return null;
 
@@ -33,7 +65,9 @@ export function Modal({ aberto, titulo, onFechar, children, largura = 'lg' }: Mo
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-titulo"
-      onClick={onFechar}
+      onClick={() => {
+        if (fecharAoClicarFora) tentarFechar();
+      }}
     >
       <div
         className={`max-h-[90vh] w-full overflow-y-auto rounded-[16px] border border-linha bg-white p-6 ${LARGURAS[largura]}`}
@@ -45,7 +79,7 @@ export function Modal({ aberto, titulo, onFechar, children, largura = 'lg' }: Mo
           </h2>
           <button
             type="button"
-            onClick={onFechar}
+            onClick={tentarFechar}
             aria-label="Fechar modal"
             className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-[12px] border border-linha text-texto hover:bg-nevoa"
           >

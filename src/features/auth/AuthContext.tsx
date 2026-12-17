@@ -5,6 +5,7 @@ import {
   sair as sairService,
   type SessaoAutenticada,
 } from '@/services/auth';
+import { limparTodosRascunhosLocais } from '@/lib/rascunhoLocal';
 
 interface AuthContextValue {
   sessao: SessaoAutenticada | null;
@@ -39,6 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const sair = useCallback(async () => {
     await sairService();
+    await limparTodosRascunhosLocais();
     setSessao(null);
     queryClient.clear();
   }, [queryClient]);

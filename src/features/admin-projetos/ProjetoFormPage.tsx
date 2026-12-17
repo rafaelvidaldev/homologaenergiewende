@@ -1,22 +1,24 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowLeft,
   Camera,
+  CheckCircle2,
+  CloudOff,
+  Clock,
+  Loader2,
   MessageCircle,
   Plus,
+  RotateCcw,
   Save,
   Send,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import {
-  formatarDocumento,
-  limparDocumento,
-} from '@/domain/documento';
+import { formatarDocumento, limparDocumento } from '@/domain/documento';
 import {
   formatarCep,
   formatarDataHora,
@@ -47,9 +49,21 @@ import {
 } from '@/domain/validacaoEnvio';
 import { queryKeys } from '@/lib/queryKeys';
 import {
-  gerarSnapshotEquipamento,
-  listarEquipamentos,
-} from '@/services/equipamentos';
+  anexoOfflineParaFile,
+  carregarRascunhoLocal,
+  criarChaveRascunhoNovo,
+  criarChaveRascunhoProjeto,
+  enfileirarAnexoOffline,
+  limparAnexosOfflineDoRascunho,
+  listarAnexosOffline,
+  removerAnexoOffline,
+  removerRascunhoLocal,
+  salvarRascunhoLocal,
+  temDadosPreenchidosNoPayload,
+  type AnexoOfflineFila,
+} from '@/lib/rascunhoLocal';
+import { useStatusConexao } from '@/lib/useStatusConexao';
+import { gerarSnapshotEquipamento, listarEquipamentos } from '@/services/equipamentos';
 import {
   adicionarAnexoProjeto,
   alterarStatusAdmin,
@@ -77,22 +91,42 @@ import { SeloStatus } from '@/components/ui/Selo';
 import { EquipamentoForm } from '@/features/admin-equipamentos/EquipamentoForm';
 import { MapaLocalizacao } from './MapaLocalizacao';
 
-interface AnexoPendente {
-  idLocal: string;
-  categoria: CategoriaAnexoAdmin;
-  file: File;
-}
+type StatusAutosave = 'salvo' | 'pendente' | 'salvando' | 'offline' | 'revisao';
+
+const SECOES_NAVEGACAO = [
+  { id: 'secao-cliente', label: '1. Cliente' },
+  { id: 'secao-uc', label: '2. UC e padrão' },
+  { id: 'secao-endereco', label: '3. Endereço e mapa' },
+  { id: 'secao-instalacao', label: '4. Instalação' },
+  { id: 'secao-equipamentos', label: '5. Equipamentos' },
+  { id: 'secao-anexos', label: '6. Anexos' },
+  { id: 'secao-recado', label: '7. Recado' },
+] as const;
 
 export function ProjetoFormPage() {
   const { id } = useParams<{ id: string }>();
-  const ehEdicao = Boolean(id);
+  const [searchParams] = useSearchParams();
+  const rascunhoParam = searchParams.get('rascunho');
+
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const online = useStatusConexao();
+
+  // ID real no servidor (pode nascer após o primeiro autosave de um projeto novo)
+  const [projetoIdServidor, setProjetoIdServidor] = useState<string | null>(id ?? null);
+  const projetoIdRef = useRef<string | null>(id ?? null);
+
+  // Chave estável para armazenamento local criptografado (impede duplicação)
+  const chaveLocalRef = useRef<string>(
+    id ? criarChaveRascunhoProjeto(id) : criarChaveRascunhoNovo(rascunhoParam ?? undefined),
+  );
+
+  const ehEdicaoServidor = Boolean(projetoIdServidor);
 
   const { data: detalhe, isLoading: carregandoDetalhe } = useQuery({
-    queryKey: queryKeys.projetos.detalhe(id ?? 'novo'),
-    queryFn: () => obterProjetoDetalhe(id!),
-    enabled: ehEdicao,
+    queryKey: queryKeys.projetos.detalhe(projetoIdServidor ?? 'novo'),
+    queryFn: () => obterProjetoDetalhe(projetoIdServidor!),
+    enabled: Boolean(projetoIdServidor),
   });
 
   const { data: catalogo = [] } = useQuery({
@@ -148,7 +182,7 @@ export function ProjetoFormPage() {
   });
 
   const [categoriaUpload, setCategoriaUpload] = useState<CategoriaAnexoAdmin>('fatura');
-  const [anexosPendentes, setAnexosPendentes] = useState<AnexoPendente[]>([]);
+  const [anexosOffline, setAnexosOffline] = useState<AnexoOfflineFila[]>([]);
   const [enviandoAnexo, setEnviandoAnexo] = useState(false);
 
   const [modalEqAberto, setModalEqAberto] = useState(false);
@@ -156,56 +190,475 @@ export function ProjetoFormPage() {
 
   const [errosEnvio, setErrosEnvio] = useState<ErroValidacaoEnvio[]>([]);
   const [avisosEnvio, setAvisosEnvio] = useState<AvisoValidacaoEnvio[]>([]);
-  const [salvando, setSalvando] = useState(false);
+  const [salvandoManual, setSalvandoManual] = useState(false);
+
+  // Controle de autosave, revisão e proteção contra saída
+  const [inicializado, setInicializado] = useState(false);
+  const [statusAutosave, setStatusAutosave] = useState<StatusAutosave>('salvo');
+  const [ultimoSalvamentoEm, setUltimoSalvamentoEm] = useState<string | null>(null);
+  const [recuperadoLocalmente, setRecuperadoLocalmente] = useState(false);
+  const [temRevisaoNaoPublicada, setTemRevisaoNaoPublicada] = useState(false);
+
+  const ultimaAssinaturaSalvaServidorRef = useRef<string>('');
+  const syncEmAndamentoRef = useRef(false);
+  const permitirSaidaSemBloqueioRef = useRef(false);
 
   // Admin status panel (edição)
   const [novoStatusAdmin, setNovoStatusAdmin] = useState<StatusHomologacao>('rascunho');
   const [pendenciaAdmin, setPendenciaAdmin] = useState('');
   const [salvandoStatus, setSalvandoStatus] = useState(false);
 
-  const [inicializado, setInicializado] = useState(false);
+  const projetoJaEnviado = Boolean(detalhe?.projeto && detalhe.projeto.status !== 'rascunho');
+
+  const errosPorCampo = useMemo(() => {
+    const mapa = new Map<string, string>();
+    for (const err of errosEnvio) {
+      if (!mapa.has(err.campo)) {
+        mapa.set(err.campo, err.mensagem);
+      }
+    }
+    return mapa;
+  }, [errosEnvio]);
+
+  const montarPayload = useCallback((): ProjetoSalvarPayload => {
+    const disjuntorNum = Number.parseInt(disjuntorGeralA, 10);
+    return {
+      tipo_pessoa: tipoPessoa,
+      nome: nome.trim(),
+      documento: limparDocumento(documento),
+      data_nascimento: tipoPessoa === 'fisica' && dataNascimento ? dataNascimento : null,
+      email: email.trim(),
+      telefone: limparDigitos(telefone),
+      numero_uc: numeroUc.trim(),
+      distribuidora: distribuidora.trim() || 'Celesc',
+      tipo_ligacao: tipoLigacao || null,
+      disjuntor_geral_a: Number.isFinite(disjuntorNum) && disjuntorNum > 0 ? disjuntorNum : null,
+      cep: limparDigitos(cep),
+      logradouro: logradouro.trim(),
+      numero: numero.trim(),
+      complemento: complemento.trim() || null,
+      bairro: bairro.trim(),
+      cidade: cidade.trim(),
+      uf: uf.trim().toUpperCase() || 'SC',
+      latitude,
+      longitude,
+      tipo_instalacao: tipoInstalacao || null,
+      tipo_telhado: tipoInstalacao === 'telhado' && tipoTelhado ? tipoTelhado : null,
+      observacoes: observacoes.trim() || null,
+    };
+  }, [
+    tipoPessoa,
+    nome,
+    documento,
+    dataNascimento,
+    email,
+    telefone,
+    numeroUc,
+    distribuidora,
+    tipoLigacao,
+    disjuntorGeralA,
+    cep,
+    logradouro,
+    numero,
+    complemento,
+    bairro,
+    cidade,
+    uf,
+    latitude,
+    longitude,
+    tipoInstalacao,
+    tipoTelhado,
+    observacoes,
+  ]);
+
+  const aplicarDadosNoFormulario = useCallback(
+    (p: ProjetoSalvarPayload, itensCarregados: ItemProjetoInput[]) => {
+      setTipoPessoa(p.tipo_pessoa);
+      setNome(p.nome);
+      setDocumento(formatarDocumento(p.documento, p.tipo_pessoa));
+      setDataNascimento(p.data_nascimento ?? '');
+      setEmail(p.email);
+      setTelefone(formatarTelefone(p.telefone));
+      setNumeroUc(p.numero_uc);
+      setDistribuidora(p.distribuidora || 'Celesc');
+      setTipoLigacao(p.tipo_ligacao ?? '');
+      setDisjuntorGeralA(p.disjuntor_geral_a != null ? String(p.disjuntor_geral_a) : '');
+      setCep(formatarCep(p.cep));
+      setLogradouro(p.logradouro);
+      setNumero(p.numero);
+      setComplemento(p.complemento ?? '');
+      setBairro(p.bairro);
+      setCidade(p.cidade);
+      setUf(p.uf || 'SC');
+      setLatitude(p.latitude != null ? Number(p.latitude) : null);
+      setLongitude(p.longitude != null ? Number(p.longitude) : null);
+      setTipoInstalacao(p.tipo_instalacao ?? '');
+      setTipoTelhado(p.tipo_telhado ?? '');
+      setObservacoes(p.observacoes ?? '');
+      setItens(itensCarregados);
+    },
+    [],
+  );
+
+  // --------------------------------------------------------------------------
+  // 1. Inicialização: carrega do servidor e/ou recupera rascunho local seguro
+  // --------------------------------------------------------------------------
+  useEffect(() => {
+    if (inicializado) return;
+    if (id && carregandoDetalhe) return;
+
+    let cancelado = false;
+
+    async function inicializar() {
+      const chave = chaveLocalRef.current;
+      const [rascunhoLocal, filaOffline] = await Promise.all([
+        carregarRascunhoLocal(chave),
+        listarAnexosOffline(chave),
+      ]);
+
+      if (cancelado) return;
+      setAnexosOffline(filaOffline);
+
+      if (id && detalhe) {
+        const p = detalhe.projeto;
+        const payloadServidor: ProjetoSalvarPayload = {
+          tipo_pessoa: p.tipo_pessoa,
+          nome: p.nome,
+          documento: p.documento,
+          data_nascimento: p.data_nascimento,
+          email: p.email,
+          telefone: p.telefone,
+          numero_uc: p.numero_uc,
+          distribuidora: p.distribuidora || 'Celesc',
+          tipo_ligacao: p.tipo_ligacao,
+          disjuntor_geral_a: p.disjuntor_geral_a,
+          cep: p.cep,
+          logradouro: p.logradouro,
+          numero: p.numero,
+          complemento: p.complemento,
+          bairro: p.bairro,
+          cidade: p.cidade,
+          uf: p.uf || 'SC',
+          latitude: p.latitude != null ? Number(p.latitude) : null,
+          longitude: p.longitude != null ? Number(p.longitude) : null,
+          tipo_instalacao: p.tipo_instalacao,
+          tipo_telhado: p.tipo_telhado,
+          observacoes: p.observacoes,
+        };
+        const itensServidor: ItemProjetoInput[] = detalhe.itens.map((i) => ({
+          equipamento_id: i.equipamento_id,
+          quantidade: i.quantidade,
+          snapshot: i.snapshot,
+        }));
+
+        ultimaAssinaturaSalvaServidorRef.current = JSON.stringify({
+          payload: payloadServidor,
+          itens: itensServidor,
+        });
+
+        setNovoStatusAdmin(p.status);
+        setPendenciaAdmin(p.pendencia ?? '');
+        setUltimoSalvamentoEm(p.updated_at);
+
+        // Verifica se há rascunho local mais recente (falha de rede ou revisão em rascunho)
+        const localMaisRecente =
+          rascunhoLocal &&
+          (rascunhoLocal.pendenteSincronizacao ||
+            rascunhoLocal.modoRevisao ||
+            new Date(rascunhoLocal.salvoEm).getTime() > new Date(p.updated_at).getTime());
+
+        if (localMaisRecente && rascunhoLocal) {
+          aplicarDadosNoFormulario(rascunhoLocal.payload, rascunhoLocal.itens);
+          setUltimoSalvamentoEm(rascunhoLocal.salvoEm);
+          setRecuperadoLocalmente(true);
+          if (p.status !== 'rascunho') {
+            setTemRevisaoNaoPublicada(true);
+            setStatusAutosave('revisao');
+          } else {
+            setStatusAutosave(online ? 'pendente' : 'offline');
+          }
+        } else {
+          aplicarDadosNoFormulario(payloadServidor, itensServidor);
+          setStatusAutosave('salvo');
+        }
+
+        void marcarVisto(p.id).then(() => {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
+        });
+      } else if (!id) {
+        if (rascunhoLocal) {
+          aplicarDadosNoFormulario(rascunhoLocal.payload, rascunhoLocal.itens);
+          setUltimoSalvamentoEm(rascunhoLocal.salvoEm);
+          setRecuperadoLocalmente(true);
+          setStatusAutosave(online ? 'pendente' : 'offline');
+        } else {
+          ultimaAssinaturaSalvaServidorRef.current = JSON.stringify({
+            payload: montarPayload(),
+            itens: [],
+          });
+          setStatusAutosave('salvo');
+        }
+      }
+
+      setInicializado(true);
+    }
+
+    void inicializar();
+    return () => {
+      cancelado = true;
+    };
+  }, [id, detalhe, carregandoDetalhe, inicializado, aplicarDadosNoFormulario, montarPayload, online, queryClient]);
+
+  // --------------------------------------------------------------------------
+  // 2. Preservar e restaurar posição de rolagem
+  // --------------------------------------------------------------------------
+  useEffect(() => {
+    if (!inicializado) return;
+    const chaveScroll = `ew_scroll_${chaveLocalRef.current}`;
+    const salvo = sessionStorage.getItem(chaveScroll);
+    if (salvo) {
+      const y = Number.parseInt(salvo, 10);
+      if (Number.isFinite(y) && y > 0) {
+        window.requestAnimationFrame(() => window.scrollTo({ top: y, behavior: 'instant' }));
+      }
+    }
+
+    let timer: number | null = null;
+    const onScroll = () => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        sessionStorage.setItem(chaveScroll, String(Math.round(window.scrollY)));
+      }, 250);
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, [inicializado]);
+
+  // --------------------------------------------------------------------------
+  // 3. Sincronização com o servidor (rascunhos e anexos offline, sem duplicar)
+  // --------------------------------------------------------------------------
+  const sincronizarComServidor = useCallback(
+    async (opcoes?: { forcarPublicacaoRevisao?: boolean; silencioso?: boolean }): Promise<string | null> => {
+      if (syncEmAndamentoRef.current) return projetoIdRef.current;
+      if (!navigator.onLine) {
+        setStatusAutosave('offline');
+        return projetoIdRef.current;
+      }
+
+      const payload = montarPayload();
+      const assinaturaAtual = JSON.stringify({ payload, itens });
+
+      // Em projetos já enviados, o autosave NUNCA publica automaticamente
+      if (projetoJaEnviado && !opcoes?.forcarPublicacaoRevisao) {
+        return projetoIdRef.current;
+      }
+
+      // Evita criar rascunho vazio no servidor se nada foi preenchido
+      if (
+        !projetoIdRef.current &&
+        !temDadosPreenchidosNoPayload(payload, itens, anexosOffline)
+      ) {
+        return null;
+      }
+
+      syncEmAndamentoRef.current = true;
+      setStatusAutosave('salvando');
+
+      try {
+        let idAtual = projetoIdRef.current;
+
+        if (idAtual) {
+          await atualizarProjeto(idAtual, payload, itens);
+        } else {
+          const criado = await criarProjeto(payload, itens);
+          idAtual = criado.id;
+          projetoIdRef.current = criado.id;
+          setProjetoIdServidor(criado.id);
+
+          // Atualiza a URL sem recarregar a página e migra a chave local
+          const chaveAntiga = chaveLocalRef.current;
+          const chaveNova = criarChaveRascunhoProjeto(criado.id);
+          chaveLocalRef.current = chaveNova;
+          removerRascunhoLocal(chaveAntiga);
+          window.history.replaceState(null, '', `/admin/projetos/${criado.id}`);
+        }
+
+        // Envia anexos que ficaram na fila offline/local
+        const filaAtual = [
+          ...(await listarAnexosOffline(chaveLocalRef.current)),
+          ...anexosOffline,
+        ];
+        const vistos = new Set<string>();
+        const filaUnica = filaAtual.filter((a) => {
+          if (vistos.has(a.idLocal)) return false;
+          vistos.add(a.idLocal);
+          return true;
+        });
+
+        for (const anexoPend of filaUnica) {
+          const file = anexoOfflineParaFile(anexoPend);
+          await adicionarAnexoProjeto(idAtual, anexoPend.categoria, file, 'admin');
+          await removerAnexoOffline(anexoPend.idLocal);
+        }
+
+        if (filaUnica.length > 0) {
+          setAnexosOffline([]);
+        }
+
+        ultimaAssinaturaSalvaServidorRef.current = assinaturaAtual;
+        removerRascunhoLocal(chaveLocalRef.current);
+        setTemRevisaoNaoPublicada(false);
+        setRecuperadoLocalmente(false);
+        setUltimoSalvamentoEm(new Date().toISOString());
+        setStatusAutosave('salvo');
+
+        void queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.projetos.detalhe(idAtual) });
+
+        return idAtual;
+      } catch (err) {
+        setStatusAutosave(navigator.onLine ? 'pendente' : 'offline');
+        if (!opcoes?.silencioso) {
+          toast.error(
+            err instanceof Error
+              ? err.message
+              : 'Sem conexão estável. Alterações mantidas com segurança neste aparelho.',
+          );
+        }
+        return projetoIdRef.current;
+      } finally {
+        syncEmAndamentoRef.current = false;
+      }
+    },
+    [montarPayload, itens, projetoJaEnviado, anexosOffline, queryClient],
+  );
+
+  // --------------------------------------------------------------------------
+  // 4. Autosave progressivo (local imediato criptografado + servidor em 2s)
+  // --------------------------------------------------------------------------
+  const assinaturaFormulario = useMemo(
+    () => JSON.stringify({ payload: montarPayload(), itens }),
+    [montarPayload, itens],
+  );
+
+  const temAlteracaoNaoSincronizada =
+    inicializado &&
+    (assinaturaFormulario !== ultimaAssinaturaSalvaServidorRef.current ||
+      anexosOffline.length > 0);
 
   useEffect(() => {
-    if (!ehEdicao || !detalhe || inicializado) return;
+    if (!inicializado) return;
+    if (!temAlteracaoNaoSincronizada) {
+      if (!temRevisaoNaoPublicada) {
+        setStatusAutosave('salvo');
+      }
+      return;
+    }
 
-    const p = detalhe.projeto;
-    setTipoPessoa(p.tipo_pessoa);
-    setNome(p.nome);
-    setDocumento(formatarDocumento(p.documento, p.tipo_pessoa));
-    setDataNascimento(p.data_nascimento ?? '');
-    setEmail(p.email);
-    setTelefone(formatarTelefone(p.telefone));
-    setNumeroUc(p.numero_uc);
-    setDistribuidora(p.distribuidora || 'Celesc');
-    setTipoLigacao(p.tipo_ligacao ?? '');
-    setDisjuntorGeralA(p.disjuntor_geral_a != null ? String(p.disjuntor_geral_a) : '');
-    setCep(formatarCep(p.cep));
-    setLogradouro(p.logradouro);
-    setNumero(p.numero);
-    setComplemento(p.complemento ?? '');
-    setBairro(p.bairro);
-    setCidade(p.cidade);
-    setUf(p.uf || 'SC');
-    setLatitude(p.latitude != null ? Number(p.latitude) : null);
-    setLongitude(p.longitude != null ? Number(p.longitude) : null);
-    setTipoInstalacao(p.tipo_instalacao ?? '');
-    setTipoTelhado(p.tipo_telhado ?? '');
-    setObservacoes(p.observacoes ?? '');
-    setItens(
-      detalhe.itens.map((i) => ({
-        equipamento_id: i.equipamento_id,
-        quantidade: i.quantidade,
-        snapshot: i.snapshot,
-      })),
-    );
-    setNovoStatusAdmin(p.status);
-    setPendenciaAdmin(p.pendencia ?? '');
-    setInicializado(true);
+    const payload = montarPayload();
+    if (!projetoIdRef.current && !temDadosPreenchidosNoPayload(payload, itens, anexosOffline)) {
+      return;
+    }
 
-    void marcarVisto(p.id).then(() => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
-    });
-  }, [ehEdicao, detalhe, inicializado, queryClient]);
+    if (projetoJaEnviado) {
+      setTemRevisaoNaoPublicada(true);
+      setStatusAutosave('revisao');
+    } else {
+      setStatusAutosave(online ? 'pendente' : 'offline');
+    }
+
+    // 1) Salva localmente (criptografado) em 450 ms
+    const timerLocal = window.setTimeout(() => {
+      const agora = new Date().toISOString();
+      void salvarRascunhoLocal({
+        chave: chaveLocalRef.current,
+        projetoIdServidor: projetoIdRef.current,
+        modoRevisao: projetoJaEnviado,
+        payload,
+        itens,
+        salvoEm: agora,
+        pendenteSincronizacao: true,
+      }).then(() => {
+        setUltimoSalvamentoEm(agora);
+      });
+    }, 450);
+
+    // 2) Se for rascunho e estiver online, sincroniza em segundo plano após 2 s
+    let timerServidor: number | null = null;
+    if (!projetoJaEnviado && online) {
+      timerServidor = window.setTimeout(() => {
+        void sincronizarComServidor({ silencioso: true });
+      }, 2000);
+    }
+
+    return () => {
+      window.clearTimeout(timerLocal);
+      if (timerServidor) window.clearTimeout(timerServidor);
+    };
+  }, [
+    inicializado,
+    temAlteracaoNaoSincronizada,
+    temRevisaoNaoPublicada,
+    montarPayload,
+    itens,
+    anexosOffline,
+    projetoJaEnviado,
+    online,
+    sincronizarComServidor,
+  ]);
+
+  // Sincronização automática quando a conexão volta (campo / área rural)
+  const estavaOfflineRef = useRef(!online);
+  useEffect(() => {
+    if (!online) {
+      estavaOfflineRef.current = true;
+      if (temAlteracaoNaoSincronizada && !projetoJaEnviado) {
+        setStatusAutosave('offline');
+      }
+      return;
+    }
+
+    if (estavaOfflineRef.current && inicializado && !projetoJaEnviado && temAlteracaoNaoSincronizada) {
+      estavaOfflineRef.current = false;
+      toast.info('Conexão restabelecida. Sincronizando rascunho...');
+      void sincronizarComServidor({ silencioso: true }).then((syncId) => {
+        if (syncId) {
+          toast.success('Rascunho sincronizado com o servidor.');
+        }
+      });
+    } else {
+      estavaOfflineRef.current = false;
+    }
+  }, [online, inicializado, projetoJaEnviado, temAlteracaoNaoSincronizada, sincronizarComServidor]);
+
+  // --------------------------------------------------------------------------
+  // 5. Proteção contra saída acidental (beforeunload + React Router blocker)
+  // --------------------------------------------------------------------------
+  const deveProtegerSaida =
+    !permitirSaidaSemBloqueioRef.current &&
+    (statusAutosave === 'pendente' ||
+      statusAutosave === 'salvando' ||
+      temRevisaoNaoPublicada ||
+      anexosOffline.length > 0);
+
+  useEffect(() => {
+    if (!deveProtegerSaida) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [deveProtegerSaida]);
+
+  const blocker = useBlocker(
+    ({ currentLocation, nextLocation }) =>
+      deveProtegerSaida && currentLocation.pathname !== nextLocation.pathname,
+  );
 
   const resumoPotencias = useMemo(() => calcularPotencias(itens), [itens]);
 
@@ -213,9 +666,12 @@ export function ProjetoFormPage() {
     return [logradouro, numero, bairro, cidade, uf, 'Brasil'].filter(Boolean).join(', ');
   }, [logradouro, numero, bairro, cidade, uf]);
 
+  // --------------------------------------------------------------------------
+  // Handlers de preenchimento e ações
+  // --------------------------------------------------------------------------
   async function handleCepBlur() {
     const digitos = limparDigitos(cep);
-    if (digitos.length !== 8) return;
+    if (digitos.length !== 8 || !online) return;
 
     setBuscandoCep(true);
     try {
@@ -267,7 +723,7 @@ export function ProjetoFormPage() {
 
   function atualizarQuantidadeItem(equipamentoId: string, novaQtd: number) {
     if (novaQtd <= 0) {
-      setItens((prev) => prev.filter((i) => i.equipamento_id !== equipamentoId));
+      removerItem(equipamentoId);
       return;
     }
     setItens((prev) =>
@@ -276,48 +732,25 @@ export function ProjetoFormPage() {
   }
 
   function removerItem(equipamentoId: string) {
+    const alvo = itens.find((i) => i.equipamento_id === equipamentoId);
+    const nomeItem = alvo ? `${alvo.snapshot.marca} ${alvo.snapshot.modelo}` : 'este equipamento';
+    if (!window.confirm(`Deseja remover "${nomeItem}" do projeto?`)) return;
     setItens((prev) => prev.filter((i) => i.equipamento_id !== equipamentoId));
-  }
-
-  function montarPayload(): ProjetoSalvarPayload {
-    const disjuntorNum = Number.parseInt(disjuntorGeralA, 10);
-    return {
-      tipo_pessoa: tipoPessoa,
-      nome: nome.trim(),
-      documento: limparDocumento(documento),
-      data_nascimento: tipoPessoa === 'fisica' && dataNascimento ? dataNascimento : null,
-      email: email.trim(),
-      telefone: limparDigitos(telefone),
-      numero_uc: numeroUc.trim(),
-      distribuidora: distribuidora.trim() || 'Celesc',
-      tipo_ligacao: tipoLigacao || null,
-      disjuntor_geral_a: Number.isFinite(disjuntorNum) && disjuntorNum > 0 ? disjuntorNum : null,
-      cep: limparDigitos(cep),
-      logradouro: logradouro.trim(),
-      numero: numero.trim(),
-      complemento: complemento.trim() || null,
-      bairro: bairro.trim(),
-      cidade: cidade.trim(),
-      uf: uf.trim().toUpperCase() || 'SC',
-      latitude,
-      longitude,
-      tipo_instalacao: tipoInstalacao || null,
-      tipo_telhado: tipoInstalacao === 'telhado' && tipoTelhado ? tipoTelhado : null,
-      observacoes: observacoes.trim() || null,
-    };
   }
 
   async function handleArquivosSelecionados(fileList: FileList | null) {
     if (!fileList || fileList.length === 0) return;
     const arquivos = Array.from(fileList);
 
-    if (ehEdicao && id) {
+    if (online && projetoIdRef.current && !projetoJaEnviado) {
       setEnviandoAnexo(true);
       try {
         for (const file of arquivos) {
-          await adicionarAnexoProjeto(id, categoriaUpload, file, 'admin');
+          await adicionarAnexoProjeto(projetoIdRef.current, categoriaUpload, file, 'admin');
         }
-        await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.detalhe(id) });
+        await queryClient.invalidateQueries({
+          queryKey: queryKeys.projetos.detalhe(projetoIdRef.current),
+        });
         toast.success(
           arquivos.length === 1 ? 'Anexo enviado.' : `${arquivos.length} anexos enviados.`,
         );
@@ -327,71 +760,157 @@ export function ProjetoFormPage() {
         setEnviandoAnexo(false);
       }
     } else {
-      setAnexosPendentes((prev) => [
-        ...prev,
-        ...arquivos.map((file) => ({
-          idLocal: crypto.randomUUID(),
-          categoria: categoriaUpload,
-          file,
-        })),
-      ]);
-      toast.success('Arquivo adicionado. Será enviado ao salvar o projeto.');
+      const novos: AnexoOfflineFila[] = [];
+      for (const file of arquivos) {
+        const salvo = await enfileirarAnexoOffline(chaveLocalRef.current, categoriaUpload, file);
+        novos.push(salvo);
+      }
+      setAnexosOffline((prev) => [...prev, ...novos]);
+      toast.success(
+        online
+          ? 'Arquivo guardado na revisão local. Será enviado ao salvar/publicar.'
+          : 'Arquivo salvo localmente neste aparelho. Será enviado quando a internet voltar.',
+      );
     }
   }
 
+  async function handleRemoverAnexoOffline(item: AnexoOfflineFila) {
+    if (!window.confirm(`Remover o anexo "${item.nomeOriginal}" da fila?`)) return;
+    await removerAnexoOffline(item.idLocal);
+    setAnexosOffline((prev) => prev.filter((a) => a.idLocal !== item.idLocal));
+  }
+
   async function handleExcluirAnexoSalvo(anexo: ProjetoAnexo) {
-    if (!id) return;
+    if (!projetoIdRef.current) return;
+    if (!window.confirm(`Excluir permanentemente o anexo "${anexo.nome_original}"?`)) return;
     try {
       await excluirAnexoProjeto(anexo);
-      await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.detalhe(id) });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.projetos.detalhe(projetoIdRef.current),
+      });
       toast.success('Anexo removido.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Erro ao remover anexo.');
     }
   }
 
-  async function persistirProjeto(): Promise<string> {
-    const payload = montarPayload();
-    let projetoId = id;
+  async function handleSalvarRascunhoManual() {
+    setSalvandoManual(true);
+    try {
+      const payload = montarPayload();
+      const agora = new Date().toISOString();
 
-    if (ehEdicao && projetoId) {
-      await atualizarProjeto(projetoId, payload, itens);
-    } else {
-      const criado = await criarProjeto(payload, itens);
-      projetoId = criado.id;
-    }
+      await salvarRascunhoLocal({
+        chave: chaveLocalRef.current,
+        projetoIdServidor: projetoIdRef.current,
+        modoRevisao: projetoJaEnviado,
+        payload,
+        itens,
+        salvoEm: agora,
+        pendenteSincronizacao: true,
+      });
+      setUltimoSalvamentoEm(agora);
 
-    if (anexosPendentes.length > 0 && projetoId) {
-      for (const pend of anexosPendentes) {
-        await adicionarAnexoProjeto(projetoId, pend.categoria, pend.file, 'admin');
+      if (!online) {
+        setStatusAutosave('offline');
+        toast.success('Rascunho salvo localmente neste aparelho (sem conexão).');
+        return;
       }
-      setAnexosPendentes([]);
-    }
 
-    return projetoId;
+      if (projetoJaEnviado) {
+        setTemRevisaoNaoPublicada(true);
+        setStatusAutosave('revisao');
+        toast.success('Revisão salva como rascunho. Clique em "Publicar alterações" quando concluir.');
+        return;
+      }
+
+      const syncId = await sincronizarComServidor({ silencioso: false });
+      if (syncId) {
+        toast.success('Rascunho salvo.');
+      }
+    } finally {
+      setSalvandoManual(false);
+    }
   }
 
-  async function handleSalvarRascunho() {
-    setSalvando(true);
-    try {
-      const projetoId = await persistirProjeto();
-      await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
-      toast.success('Projeto salvo com sucesso.');
-      if (!ehEdicao) {
-        navigate(`/admin/projetos/${projetoId}`, { replace: true });
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Não foi possível salvar o projeto.');
-    } finally {
-      setSalvando(false);
+  async function handlePublicarRevisao() {
+    if (!online) {
+      toast.error('Conecte-se à internet para publicar as alterações no projeto enviado.');
+      return;
     }
+    if (!window.confirm('Confirmar e publicar as alterações neste projeto já enviado ao engenheiro?')) {
+      return;
+    }
+    setSalvandoManual(true);
+    try {
+      const syncId = await sincronizarComServidor({
+        forcarPublicacaoRevisao: true,
+        silencioso: false,
+      });
+      if (syncId) {
+        toast.success('Alterações publicadas no projeto.');
+      }
+    } finally {
+      setSalvandoManual(false);
+    }
+  }
+
+  async function handleDescartarRevisao() {
+    if (!detalhe) return;
+    if (!window.confirm('Descartar todas as alterações não publicadas e voltar para a versão atual?')) {
+      return;
+    }
+    removerRascunhoLocal(chaveLocalRef.current);
+    await limparAnexosOfflineDoRascunho(chaveLocalRef.current);
+    setAnexosOffline([]);
+    const p = detalhe.projeto;
+    aplicarDadosNoFormulario(
+      {
+        tipo_pessoa: p.tipo_pessoa,
+        nome: p.nome,
+        documento: p.documento,
+        data_nascimento: p.data_nascimento,
+        email: p.email,
+        telefone: p.telefone,
+        numero_uc: p.numero_uc,
+        distribuidora: p.distribuidora || 'Celesc',
+        tipo_ligacao: p.tipo_ligacao,
+        disjuntor_geral_a: p.disjuntor_geral_a,
+        cep: p.cep,
+        logradouro: p.logradouro,
+        numero: p.numero,
+        complemento: p.complemento,
+        bairro: p.bairro,
+        cidade: p.cidade,
+        uf: p.uf || 'SC',
+        latitude: p.latitude != null ? Number(p.latitude) : null,
+        longitude: p.longitude != null ? Number(p.longitude) : null,
+        tipo_instalacao: p.tipo_instalacao,
+        tipo_telhado: p.tipo_telhado,
+        observacoes: p.observacoes,
+      },
+      detalhe.itens.map((i) => ({
+        equipamento_id: i.equipamento_id,
+        quantidade: i.quantidade,
+        snapshot: i.snapshot,
+      })),
+    );
+    setTemRevisaoNaoPublicada(false);
+    setRecuperadoLocalmente(false);
+    setStatusAutosave('salvo');
+    toast.success('Revisão descartada.');
   }
 
   async function handleEnviarParaEngenheiro() {
+    if (!online) {
+      toast.error('Você está offline. O rascunho está salvo localmente e pode ser enviado assim que a internet voltar.');
+      return;
+    }
+
     const payload = montarPayload();
     const anexosCombinados = [
       ...(detalhe?.anexos ?? []).map((a) => ({ categoria: a.categoria })),
-      ...anexosPendentes.map((p) => ({ categoria: p.categoria })),
+      ...anexosOffline.map((p) => ({ categoria: p.categoria })),
     ];
 
     const validacao = validarParaEnvio(payload, itens, anexosCombinados);
@@ -399,34 +918,43 @@ export function ProjetoFormPage() {
     setAvisosEnvio(validacao.avisos);
 
     if (!validacao.podeEnviar) {
-      toast.error('Complete os campos obrigatórios antes de enviar ao engenheiro.');
+      toast.error('Complete os campos destacados antes de enviar ao engenheiro.');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
 
-    setSalvando(true);
+    if (
+      !window.confirm(
+        'Enviar este projeto para o engenheiro agora? Ele ficará visível imediatamente no painel da engenharia.',
+      )
+    ) {
+      return;
+    }
+
+    setSalvandoManual(true);
     try {
-      const projetoId = await persistirProjeto();
-      await enviarProjetoParaEngenheiro(projetoId);
+      const syncId = await sincronizarComServidor({
+        forcarPublicacaoRevisao: true,
+        silencioso: false,
+      });
+      if (!syncId) return;
+
+      await enviarProjetoParaEngenheiro(syncId);
       await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.detalhe(syncId) });
       toast.success('Projeto enviado para o engenheiro.');
-      if (!ehEdicao) {
-        navigate(`/admin/projetos/${projetoId}`, { replace: true });
-      } else {
-        await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.detalhe(projetoId) });
-      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Não foi possível enviar o projeto.');
     } finally {
-      setSalvando(false);
+      setSalvandoManual(false);
     }
   }
 
   async function handleAlterarStatusAdmin() {
-    if (!id) return;
+    if (!projetoIdRef.current) return;
     setSalvandoStatus(true);
     try {
-      await alterarStatusAdmin(id, novoStatusAdmin, pendenciaAdmin);
+      await alterarStatusAdmin(projetoIdRef.current, novoStatusAdmin, pendenciaAdmin);
       await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
       toast.success('Status atualizado.');
     } catch (err) {
@@ -437,10 +965,10 @@ export function ProjetoFormPage() {
   }
 
   async function handleCancelarProjeto() {
-    if (!id) return;
+    if (!projetoIdRef.current) return;
     if (!window.confirm('Deseja marcar este projeto como cancelado?')) return;
     try {
-      await cancelarProjeto(id);
+      await cancelarProjeto(projetoIdRef.current);
       await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
       toast.success('Projeto cancelado.');
     } catch (err) {
@@ -449,14 +977,18 @@ export function ProjetoFormPage() {
   }
 
   async function handleExcluirRascunho() {
-    if (!id || !detalhe) return;
+    if (!projetoIdRef.current || !detalhe) return;
     if (!window.confirm('Excluir este rascunho e todos os anexos permanentemente?')) return;
     try {
-      await excluirRascunho(id, detalhe.anexos);
+      permitirSaidaSemBloqueioRef.current = true;
+      removerRascunhoLocal(chaveLocalRef.current);
+      await limparAnexosOfflineDoRascunho(chaveLocalRef.current);
+      await excluirRascunho(projetoIdRef.current, detalhe.anexos);
       await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
       toast.success('Rascunho excluído.');
       navigate('/admin', { replace: true });
     } catch (err) {
+      permitirSaidaSemBloqueioRef.current = false;
       toast.error(err instanceof Error ? err.message : 'Erro ao excluir rascunho.');
     }
   }
@@ -469,7 +1001,7 @@ export function ProjetoFormPage() {
     }
   }
 
-  if (ehEdicao && carregandoDetalhe) {
+  if (id && carregandoDetalhe) {
     return (
       <LayoutAdmin>
         <div className="space-y-4">
@@ -486,9 +1018,96 @@ export function ProjetoFormPage() {
       ? montarLinkWhatsAppEngenheiro(projetoAtual)
       : null;
 
+  function renderIndicadorStatus() {
+    if (!online || statusAutosave === 'offline') {
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-sol bg-sol-claro px-3 py-1 text-xs font-semibold text-texto">
+          <CloudOff className="h-3.5 w-3.5" />
+          Sem conexão — salvo localmente
+        </span>
+      );
+    }
+    if (statusAutosave === 'salvando') {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-azul">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          Salvando...
+        </span>
+      );
+    }
+    if (statusAutosave === 'revisao' || temRevisaoNaoPublicada) {
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-sol bg-sol-claro px-3 py-1 text-xs font-semibold text-texto">
+          <Clock className="h-3.5 w-3.5" />
+          Revisão em rascunho (não publicada)
+        </span>
+      );
+    }
+    if (statusAutosave === 'pendente') {
+      return (
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-texto/75">
+          <Clock className="h-3.5 w-3.5" />
+          Alterações pendentes
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-azul">
+        <CheckCircle2 className="h-3.5 w-3.5" />
+        Todas as alterações salvas
+        {ultimoSalvamentoEm ? ` · ${formatarDataHora(ultimoSalvamentoEm)}` : ''}
+      </span>
+    );
+  }
+
   return (
     <LayoutAdmin>
-      <div className="space-y-6 pb-28">
+      <div className="space-y-6 pb-32">
+        {/* Banner offline */}
+        {!online && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-2.5 rounded-[16px] border border-sol bg-sol-claro px-4 py-3 text-sm text-texto"
+          >
+            <CloudOff className="h-4 w-4 shrink-0 text-texto" />
+            <p>
+              <strong>Você está offline.</strong> Pode continuar preenchendo normalmente — seus
+              dados e anexos estão protegidos localmente e serão sincronizados automaticamente
+              quando a conexão voltar.
+            </p>
+          </div>
+        )}
+
+        {/* Banner de rascunho recuperado */}
+        {recuperadoLocalmente && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-[16px] border border-azul/30 bg-nevoa px-4 py-3 text-xs text-texto">
+            <span>
+              Rascunho recuperado automaticamente deste aparelho (último salvamento em{' '}
+              <strong>{formatarDataHora(ultimoSalvamentoEm)}</strong>).
+            </span>
+          </div>
+        )}
+
+        {/* Banner de revisão em rascunho para projetos já enviados */}
+        {projetoJaEnviado && temRevisaoNaoPublicada && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] border border-sol bg-sol-claro px-4 py-3 text-sm text-texto">
+            <p>
+              <strong>Revisão em rascunho:</strong> este projeto já foi enviado ao engenheiro.
+              Suas edições ficam guardadas localmente até você clicar em{' '}
+              <strong>Publicar alterações</strong>.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Botao variante="secundario" tamanho="sm" onClick={() => void handleDescartarRevisao()}>
+                <RotateCcw className="h-3.5 w-3.5" />
+                Descartar revisão
+              </Botao>
+              <Botao tamanho="sm" carregando={salvandoManual} onClick={() => void handlePublicarRevisao()}>
+                Publicar alterações
+              </Botao>
+            </div>
+          </div>
+        )}
+
         {/* Topo */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1">
@@ -505,6 +1124,7 @@ export function ProjetoFormPage() {
               </h1>
               {projetoAtual && <SeloStatus status={projetoAtual.status} />}
             </div>
+            <div className="pt-0.5">{renderIndicadorStatus()}</div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -530,12 +1150,26 @@ export function ProjetoFormPage() {
           </div>
         </div>
 
+        {/* Navegação rápida entre etapas (preserva todos os dados preenchidos) */}
+        <nav
+          aria-label="Seções do cadastro"
+          className="no-print flex gap-1.5 overflow-x-auto pb-1"
+        >
+          {SECOES_NAVEGACAO.map((sec) => (
+            <button
+              key={sec.id}
+              type="button"
+              onClick={() => rolarAteCampo(sec.id)}
+              className="shrink-0 cursor-pointer rounded-[10px] border border-linha bg-nevoa px-3 py-1.5 text-xs font-semibold text-azul hover:border-azul hover:bg-white"
+            >
+              {sec.label}
+            </button>
+          ))}
+        </nav>
+
         {/* Lista de pendências de validação ao tentar enviar */}
         {errosEnvio.length > 0 && (
-          <div
-            role="alert"
-            className="rounded-[16px] border border-sol bg-sol-claro p-5"
-          >
+          <div role="alert" className="rounded-[16px] border border-sol bg-sol-claro p-5">
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-texto" />
               <h2 className="text-sm font-bold text-texto">
@@ -571,7 +1205,7 @@ export function ProjetoFormPage() {
         )}
 
         {/* 1. Cliente */}
-        <Bloco titulo="1. Cliente">
+        <Bloco id="secao-cliente" titulo="1. Cliente">
           <div className="mb-4 flex gap-2">
             {(['fisica', 'juridica'] as TipoPessoa[]).map((tp) => (
               <button
@@ -597,6 +1231,7 @@ export function ProjetoFormPage() {
               id="nome"
               label={tipoPessoa === 'juridica' ? 'Razão social' : 'Nome completo'}
               obrigatorio
+              erro={errosPorCampo.get('nome')}
               value={nome}
               onChange={(e) => setNome(e.target.value)}
               placeholder={tipoPessoa === 'juridica' ? 'Empresa Ltda' : 'João da Silva'}
@@ -606,6 +1241,7 @@ export function ProjetoFormPage() {
               id="documento"
               label={tipoPessoa === 'juridica' ? 'CNPJ' : 'CPF'}
               obrigatorio
+              erro={errosPorCampo.get('documento')}
               inputMode="numeric"
               value={documento}
               onChange={(e) => setDocumento(formatarDocumento(e.target.value, tipoPessoa))}
@@ -617,6 +1253,7 @@ export function ProjetoFormPage() {
                 id="data_nascimento"
                 label="Data de nascimento"
                 obrigatorio
+                erro={errosPorCampo.get('data_nascimento')}
                 type="date"
                 value={dataNascimento}
                 onChange={(e) => setDataNascimento(e.target.value)}
@@ -627,6 +1264,7 @@ export function ProjetoFormPage() {
               id="email"
               label="E-mail"
               obrigatorio
+              erro={errosPorCampo.get('email')}
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -637,6 +1275,7 @@ export function ProjetoFormPage() {
               id="telefone"
               label="Telefone / WhatsApp"
               obrigatorio
+              erro={errosPorCampo.get('telefone')}
               inputMode="numeric"
               value={telefone}
               onChange={(e) => setTelefone(formatarTelefone(e.target.value))}
@@ -646,12 +1285,13 @@ export function ProjetoFormPage() {
         </Bloco>
 
         {/* 2. Unidade consumidora e padrão */}
-        <Bloco titulo="2. Unidade consumidora e padrão">
+        <Bloco id="secao-uc" titulo="2. Unidade consumidora e padrão">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <CampoInput
               id="numero_uc"
               label="Nº da UC"
               obrigatorio
+              erro={errosPorCampo.get('numero_uc')}
               inputMode="numeric"
               value={numeroUc}
               onChange={(e) => setNumeroUc(e.target.value)}
@@ -670,6 +1310,7 @@ export function ProjetoFormPage() {
               id="tipo_ligacao"
               label="Tipo de ligação"
               obrigatorio
+              erro={errosPorCampo.get('tipo_ligacao')}
               value={tipoLigacao}
               onChange={(e) => setTipoLigacao(e.target.value as TipoLigacao | '')}
             >
@@ -691,7 +1332,7 @@ export function ProjetoFormPage() {
         </Bloco>
 
         {/* 3. Endereço e localização */}
-        <Bloco titulo="3. Endereço e localização">
+        <Bloco id="secao-endereco" titulo="3. Endereço e localização">
           <div className="space-y-5">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
               <div className="sm:col-span-2">
@@ -699,6 +1340,7 @@ export function ProjetoFormPage() {
                   id="cep"
                   label="CEP"
                   obrigatorio
+                  erro={errosPorCampo.get('cep')}
                   inputMode="numeric"
                   value={cep}
                   onChange={(e) => setCep(formatarCep(e.target.value))}
@@ -713,6 +1355,7 @@ export function ProjetoFormPage() {
                   id="logradouro"
                   label="Logradouro"
                   obrigatorio
+                  erro={errosPorCampo.get('logradouro')}
                   value={logradouro}
                   onChange={(e) => setLogradouro(e.target.value)}
                   placeholder="Rua, Avenida ou Estrada"
@@ -724,6 +1367,7 @@ export function ProjetoFormPage() {
                   id="numero"
                   label="Número"
                   obrigatorio
+                  erro={errosPorCampo.get('numero')}
                   value={numero}
                   onChange={(e) => setNumero(e.target.value)}
                   placeholder="123"
@@ -745,6 +1389,7 @@ export function ProjetoFormPage() {
                   id="bairro"
                   label="Bairro"
                   obrigatorio
+                  erro={errosPorCampo.get('bairro')}
                   value={bairro}
                   onChange={(e) => setBairro(e.target.value)}
                   placeholder="Centro"
@@ -756,6 +1401,7 @@ export function ProjetoFormPage() {
                   id="cidade"
                   label="Cidade"
                   obrigatorio
+                  erro={errosPorCampo.get('cidade')}
                   value={cidade}
                   onChange={(e) => setCidade(e.target.value)}
                   placeholder="Videira"
@@ -767,6 +1413,7 @@ export function ProjetoFormPage() {
                   id="uf"
                   label="UF"
                   obrigatorio
+                  erro={errosPorCampo.get('uf')}
                   maxLength={2}
                   value={uf}
                   onChange={(e) => setUf(e.target.value.toUpperCase())}
@@ -774,6 +1421,12 @@ export function ProjetoFormPage() {
                 />
               </div>
             </div>
+
+            {errosPorCampo.get('coordenadas') && (
+              <p className="text-xs font-medium text-red-700">
+                {errosPorCampo.get('coordenadas')}
+              </p>
+            )}
 
             <MapaLocalizacao
               latitude={latitude}
@@ -788,12 +1441,13 @@ export function ProjetoFormPage() {
         </Bloco>
 
         {/* 4. Instalação */}
-        <Bloco titulo="4. Instalação">
+        <Bloco id="secao-instalacao" titulo="4. Instalação">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <CampoSelect
               id="tipo_instalacao"
               label="Tipo de instalação"
               obrigatorio
+              erro={errosPorCampo.get('tipo_instalacao')}
               value={tipoInstalacao}
               onChange={(e) => {
                 const val = e.target.value as TipoInstalacao | '';
@@ -814,6 +1468,7 @@ export function ProjetoFormPage() {
                 id="tipo_telhado"
                 label="Tipo de telhado"
                 obrigatorio
+                erro={errosPorCampo.get('tipo_telhado')}
                 value={tipoTelhado}
                 onChange={(e) => setTipoTelhado(e.target.value as TipoTelhado | '')}
               >
@@ -829,6 +1484,7 @@ export function ProjetoFormPage() {
 
         {/* 5. Equipamentos */}
         <Bloco
+          id="secao-equipamentos"
           titulo="5. Equipamentos"
           subtitulo="Os dados do equipamento são salvos como snapshot no projeto."
         >
@@ -860,12 +1516,15 @@ export function ProjetoFormPage() {
                   return `${eq.marca} ${eq.modelo} ${eq.codigo ?? ''}`.toLowerCase().includes(termo);
                 });
                 const itensDoTipo = itens.filter((i) => i.snapshot.tipo === tipo);
+                const erroSecao = errosPorCampo.get(idAncora);
 
                 return (
                   <div
                     key={tipo}
                     id={idAncora}
-                    className="rounded-[12px] border border-linha bg-nevoa/50 p-4"
+                    className={`rounded-[12px] border p-4 ${
+                      erroSecao ? 'border-red-500 bg-red-50/30' : 'border-linha bg-nevoa/50'
+                    }`}
                   >
                     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-bold text-azul">{titulo}</h3>
@@ -881,6 +1540,8 @@ export function ProjetoFormPage() {
                         Cadastrar novo equipamento
                       </button>
                     </div>
+
+                    {erroSecao && <p className="mb-2 text-xs font-medium text-red-700">{erroSecao}</p>}
 
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
                       <input
@@ -906,7 +1567,9 @@ export function ProjetoFormPage() {
                         {opcoes.map((eq) => (
                           <option key={eq.id} value={eq.id}>
                             {eq.marca} {eq.modelo}
-                            {eq.potencia_wp ? ` (${formatarNumeroFlexivel(Number(eq.potencia_wp))} Wp)` : ''}
+                            {eq.potencia_wp
+                              ? ` (${formatarNumeroFlexivel(Number(eq.potencia_wp))} Wp)`
+                              : ''}
                             {eq.tipo === 'inversor' && eq.potencia_nominal_kw
                               ? ` (${formatarNumeroFlexivel(Number(eq.potencia_nominal_kw))} kW)`
                               : ''}
@@ -1059,8 +1722,9 @@ export function ProjetoFormPage() {
 
         {/* 6. Anexos */}
         <Bloco
+          id="secao-anexos"
           titulo="6. Anexos"
-          subtitulo="Aceita PDF, JPG, PNG, WEBP e HEIC até 25 MB por arquivo."
+          subtitulo="Aceita PDF, JPG, PNG, WEBP e HEIC. Fotos tiradas em campo sem internet ficam salvas no aparelho até a sincronização."
         >
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -1121,31 +1785,27 @@ export function ProjetoFormPage() {
               </div>
             </div>
 
-            {/* Anexos pendentes (antes de criar o projeto) */}
-            {anexosPendentes.length > 0 && (
+            {/* Anexos na fila local/offline (persistem no IndexedDB) */}
+            {anexosOffline.length > 0 && (
               <div className="space-y-2">
-                <p className="text-xs font-semibold text-texto/70">
-                  Arquivos aguardando salvamento ({anexosPendentes.length}):
+                <p className="text-xs font-semibold text-azul">
+                  Anexos salvos localmente aguardando sincronização ({anexosOffline.length}):
                 </p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {anexosPendentes.map((pend) => (
+                  {anexosOffline.map((pend) => (
                     <div
                       key={pend.idLocal}
-                      className="flex items-center justify-between gap-2 rounded-[12px] border border-linha bg-nevoa/60 px-3 py-2 text-sm"
+                      className="flex items-center justify-between gap-2 rounded-[12px] border border-sol bg-sol-claro/60 px-3 py-2 text-sm"
                     >
                       <div className="min-w-0">
-                        <p className="truncate font-medium text-texto">{pend.file.name}</p>
-                        <p className="text-xs text-texto/65">
-                          {LABEL_CATEGORIA_ANEXO[pend.categoria]}
+                        <p className="truncate font-medium text-texto">{pend.nomeOriginal}</p>
+                        <p className="text-xs text-texto/70">
+                          {LABEL_CATEGORIA_ANEXO[pend.categoria]} · aguardando envio
                         </p>
                       </div>
                       <button
                         type="button"
-                        onClick={() =>
-                          setAnexosPendentes((prev) =>
-                            prev.filter((p) => p.idLocal !== pend.idLocal),
-                          )
-                        }
+                        onClick={() => void handleRemoverAnexoOffline(pend)}
                         aria-label="Remover arquivo da fila"
                         className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-[10px] text-red-700 hover:bg-red-50"
                       >
@@ -1157,7 +1817,7 @@ export function ProjetoFormPage() {
               </div>
             )}
 
-            {/* Anexos já salvos */}
+            {/* Anexos já salvos no servidor */}
             {detalhe && detalhe.anexos.length > 0 && (
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {detalhe.anexos.map((anexo) => (
@@ -1174,7 +1834,7 @@ export function ProjetoFormPage() {
         </Bloco>
 
         {/* 7. Recado para o engenheiro */}
-        <Bloco titulo="7. Recado para o engenheiro">
+        <Bloco id="secao-recado" titulo="7. Recado para o engenheiro">
           <CampoTextarea
             id="observacoes"
             label="Observações gerais"
@@ -1185,7 +1845,7 @@ export function ProjetoFormPage() {
         </Bloco>
 
         {/* Status, histórico e ações extras (apenas na edição) */}
-        {ehEdicao && detalhe && (
+        {ehEdicaoServidor && detalhe && (
           <Bloco titulo="Status e histórico da homologação" fundo="nevoa">
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <div className="space-y-3">
@@ -1271,37 +1931,62 @@ export function ProjetoFormPage() {
         )}
       </div>
 
-      {/* Rodapé fixo de ações */}
+      {/* Rodapé fixo com indicador discreto + ações claramente diferenciadas */}
       <div className="no-print fixed right-0 bottom-0 left-0 z-20 border-t border-linha bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <span className="hidden text-xs text-texto/65 sm:inline">
-            Você pode salvar como rascunho a qualquer momento.
-          </span>
+          <div className="hidden sm:block">{renderIndicadorStatus()}</div>
+
           <div className="flex w-full justify-end gap-2 sm:w-auto">
-            <Botao
-              variante="secundario"
-              carregando={salvando}
-              onClick={() => void handleSalvarRascunho()}
-              className="flex-1 sm:flex-none"
-            >
-              <Save className="h-4 w-4" />
-              Salvar rascunho
-            </Botao>
-            <Botao
-              carregando={salvando}
-              onClick={() => void handleEnviarParaEngenheiro()}
-              className="flex-1 sm:flex-none"
-            >
-              <Send className="h-4 w-4" />
-              Enviar para o engenheiro
-            </Botao>
+            {projetoJaEnviado ? (
+              <>
+                <Botao
+                  variante="secundario"
+                  carregando={salvandoManual}
+                  onClick={() => void handleSalvarRascunhoManual()}
+                  className="flex-1 sm:flex-none"
+                >
+                  <Save className="h-4 w-4" />
+                  Salvar revisão
+                </Botao>
+                <Botao
+                  carregando={salvandoManual}
+                  disabled={!temRevisaoNaoPublicada && anexosOffline.length === 0}
+                  onClick={() => void handlePublicarRevisao()}
+                  className="flex-1 sm:flex-none"
+                >
+                  Publicar alterações
+                </Botao>
+              </>
+            ) : (
+              <>
+                <Botao
+                  variante="secundario"
+                  carregando={salvandoManual}
+                  onClick={() => void handleSalvarRascunhoManual()}
+                  className="flex-1 sm:flex-none"
+                >
+                  <Save className="h-4 w-4" />
+                  Salvar rascunho
+                </Botao>
+                <Botao
+                  carregando={salvandoManual}
+                  onClick={() => void handleEnviarParaEngenheiro()}
+                  className="flex-1 sm:flex-none"
+                >
+                  <Send className="h-4 w-4" />
+                  Enviar para o engenheiro
+                </Botao>
+              </>
+            )}
           </div>
         </div>
       </div>
 
+      {/* Modal de cadastro rápido de equipamento (protegido contra clique fora) */}
       <Modal
         aberto={modalEqAberto}
         titulo="Cadastrar novo equipamento"
+        fecharAoClicarFora={false}
         onFechar={() => setModalEqAberto(false)}
       >
         <EquipamentoForm
@@ -1320,6 +2005,36 @@ export function ProjetoFormPage() {
             ]);
           }}
         />
+      </Modal>
+
+      {/* Modal de proteção contra saída acidental (React Router blocker) */}
+      <Modal
+        aberto={blocker.state === 'blocked'}
+        titulo="Existem alterações pendentes"
+        largura="md"
+        fecharAoClicarFora={false}
+        onFechar={() => blocker.reset?.()}
+      >
+        <div className="space-y-4 text-sm text-texto">
+          <p>
+            {projetoJaEnviado
+              ? 'Você tem uma revisão em rascunho ainda não publicada. Ela continuará salva localmente neste aparelho caso saia agora.'
+              : 'Existem alterações que ainda estão sendo sincronizadas. Seus dados continuam salvos localmente, mas deseja sair desta página agora?'}
+          </p>
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Botao variante="secundario" onClick={() => blocker.reset?.()}>
+              Continuar preenchendo
+            </Botao>
+            <Botao
+              variante="contorno"
+              onClick={() => {
+                blocker.proceed?.();
+              }}
+            >
+              Sair mesmo assim
+            </Botao>
+          </div>
+        </div>
       </Modal>
     </LayoutAdmin>
   );

@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router-dom';
 import { validarEnv } from '@/lib/env';
 import { SkeletonBloco } from '@/components/ui/EstadoVazio';
 import { AuthProvider, useAuth } from '@/features/auth/AuthContext';
@@ -34,6 +34,85 @@ function RedirecionarRaiz() {
   );
 }
 
+function RootLayout() {
+  return (
+    <AuthProvider>
+      <Outlet />
+    </AuthProvider>
+  );
+}
+
+const router = createBrowserRouter([
+  {
+    element: <RootLayout />,
+    children: [
+      { path: '/', element: <RedirecionarRaiz /> },
+      { path: '/entrar', element: <EntrarEngenheiroPage /> },
+      { path: '/admin/entrar', element: <EntrarAdminPage /> },
+
+      // Rotas exclusivas do Admin
+      {
+        path: '/admin',
+        element: (
+          <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
+            <ProjetosAdminPage />
+          </RotaProtegida>
+        ),
+      },
+      {
+        path: '/admin/projetos/novo',
+        element: (
+          <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
+            <ProjetoFormPage />
+          </RotaProtegida>
+        ),
+      },
+      {
+        path: '/admin/projetos/:id',
+        element: (
+          <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
+            <ProjetoFormPage />
+          </RotaProtegida>
+        ),
+      },
+      {
+        path: '/admin/equipamentos',
+        element: (
+          <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
+            <EquipamentosPage />
+          </RotaProtegida>
+        ),
+      },
+
+      // Rotas do Engenheiro (Admin também pode visualizar)
+      {
+        path: '/painel',
+        element: (
+          <RotaProtegida
+            papeisPermitidos={['engenheiro', 'admin']}
+            redirecionarPara="/entrar"
+          >
+            <PainelEngenheiroPage />
+          </RotaProtegida>
+        ),
+      },
+      {
+        path: '/painel/projetos/:id',
+        element: (
+          <RotaProtegida
+            papeisPermitidos={['engenheiro', 'admin']}
+            redirecionarPara="/entrar"
+          >
+            <FichaProjetoPage />
+          </RotaProtegida>
+        ),
+      },
+
+      { path: '*', element: <Navigate to="/" replace /> },
+    ],
+  },
+]);
+
 export function App() {
   const envStatus = validarEnv();
 
@@ -65,77 +144,7 @@ export function App() {
     );
   }
 
-  return (
-    <BrowserRouter>
-      <AuthProvider>
-        <Routes>
-          <Route path="/" element={<RedirecionarRaiz />} />
-          <Route path="/entrar" element={<EntrarEngenheiroPage />} />
-          <Route path="/admin/entrar" element={<EntrarAdminPage />} />
-
-          {/* Rotas exclusivas do Admin */}
-          <Route
-            path="/admin"
-            element={
-              <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
-                <ProjetosAdminPage />
-              </RotaProtegida>
-            }
-          />
-          <Route
-            path="/admin/projetos/novo"
-            element={
-              <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
-                <ProjetoFormPage />
-              </RotaProtegida>
-            }
-          />
-          <Route
-            path="/admin/projetos/:id"
-            element={
-              <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
-                <ProjetoFormPage />
-              </RotaProtegida>
-            }
-          />
-          <Route
-            path="/admin/equipamentos"
-            element={
-              <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
-                <EquipamentosPage />
-              </RotaProtegida>
-            }
-          />
-
-          {/* Rotas do Engenheiro (Admin também pode visualizar) */}
-          <Route
-            path="/painel"
-            element={
-              <RotaProtegida
-                papeisPermitidos={['engenheiro', 'admin']}
-                redirecionarPara="/entrar"
-              >
-                <PainelEngenheiroPage />
-              </RotaProtegida>
-            }
-          />
-          <Route
-            path="/painel/projetos/:id"
-            element={
-              <RotaProtegida
-                papeisPermitidos={['engenheiro', 'admin']}
-                redirecionarPara="/entrar"
-              >
-                <FichaProjetoPage />
-              </RotaProtegida>
-            }
-          />
-
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-      </AuthProvider>
-    </BrowserRouter>
-  );
+  return <RouterProvider router={router} />;
 }
 
 export default App;
