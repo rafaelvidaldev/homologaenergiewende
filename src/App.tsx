@@ -1,4 +1,38 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { validarEnv } from '@/lib/env';
+import { SkeletonBloco } from '@/components/ui/EstadoVazio';
+import { AuthProvider, useAuth } from '@/features/auth/AuthContext';
+import { EntrarAdminPage } from '@/features/auth/EntrarAdminPage';
+import { EntrarEngenheiroPage } from '@/features/auth/EntrarEngenheiroPage';
+import { RotaProtegida } from '@/features/auth/RotaProtegida';
+import { EquipamentosPage } from '@/features/admin-equipamentos/EquipamentosPage';
+import { ProjetoFormPage } from '@/features/admin-projetos/ProjetoFormPage';
+import { ProjetosAdminPage } from '@/features/admin-projetos/ProjetosAdminPage';
+import { FichaProjetoPage } from '@/features/ficha/FichaProjetoPage';
+import { PainelEngenheiroPage } from '@/features/painel/PainelEngenheiroPage';
+
+function RedirecionarRaiz() {
+  const { sessao, carregando } = useAuth();
+
+  if (carregando) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 py-12">
+        <SkeletonBloco linhas={3} />
+      </div>
+    );
+  }
+
+  if (!sessao) {
+    return <Navigate to="/entrar" replace />;
+  }
+
+  return (
+    <Navigate
+      to={sessao.perfil.papel === 'admin' ? '/admin' : '/painel'}
+      replace
+    />
+  );
+}
 
 export function App() {
   const envStatus = validarEnv();
@@ -32,47 +66,75 @@ export function App() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-texto">
-      <header className="border-b border-linha bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
-          <div className="flex items-center gap-3">
-            <img
-              src="/logo-energiewende.svg"
-              alt="EnergieWende"
-              className="h-8 w-auto"
-            />
-            <span className="border-l border-linha pl-3 text-sm font-semibold text-azul">
-              Homologação
-            </span>
-          </div>
-        </div>
-      </header>
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          <Route path="/" element={<RedirecionarRaiz />} />
+          <Route path="/entrar" element={<EntrarEngenheiroPage />} />
+          <Route path="/admin/entrar" element={<EntrarAdminPage />} />
 
-      <main className="mx-auto flex w-full max-w-6xl flex-1 items-center justify-center px-4 py-12">
-        <section className="w-full max-w-lg rounded-[16px] border border-linha bg-nevoa p-6">
-          <h1 className="text-2xl font-bold text-azul">Homologa EnergieWende</h1>
-          <p className="mt-2 text-sm text-texto">
-            Base do aplicativo pronta. As telas de acesso, catálogo, projetos e ficha de
-            homologação serão adicionadas nas próximas etapas.
-          </p>
-        </section>
-      </main>
+          {/* Rotas exclusivas do Admin */}
+          <Route
+            path="/admin"
+            element={
+              <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
+                <ProjetosAdminPage />
+              </RotaProtegida>
+            }
+          />
+          <Route
+            path="/admin/projetos/novo"
+            element={
+              <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
+                <ProjetoFormPage />
+              </RotaProtegida>
+            }
+          />
+          <Route
+            path="/admin/projetos/:id"
+            element={
+              <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
+                <ProjetoFormPage />
+              </RotaProtegida>
+            }
+          />
+          <Route
+            path="/admin/equipamentos"
+            element={
+              <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
+                <EquipamentosPage />
+              </RotaProtegida>
+            }
+          />
 
-      <footer className="border-t border-linha bg-white py-4 text-center text-xs text-texto/70">
-        <p>Dados pessoais de uso exclusivo para homologação. EnergieWende — (49) 3566-2831</p>
-        <p className="mt-1">
-          Desenvolvido por{' '}
-          <a
-            href="https://www.apexcode.dev.br/"
-            target="_blank"
-            rel="noreferrer"
-            className="font-medium text-azul underline-offset-2 hover:underline"
-          >
-            ApexCode
-          </a>
-        </p>
-      </footer>
-    </div>
+          {/* Rotas do Engenheiro (Admin também pode visualizar) */}
+          <Route
+            path="/painel"
+            element={
+              <RotaProtegida
+                papeisPermitidos={['engenheiro', 'admin']}
+                redirecionarPara="/entrar"
+              >
+                <PainelEngenheiroPage />
+              </RotaProtegida>
+            }
+          />
+          <Route
+            path="/painel/projetos/:id"
+            element={
+              <RotaProtegida
+                papeisPermitidos={['engenheiro', 'admin']}
+                redirecionarPara="/entrar"
+              >
+                <FichaProjetoPage />
+              </RotaProtegida>
+            }
+          />
+
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </AuthProvider>
+    </BrowserRouter>
   );
 }
 

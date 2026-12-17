@@ -1,0 +1,59 @@
+import { useEffect, type ReactNode } from 'react';
+import { X } from 'lucide-react';
+
+interface ModalProps {
+  aberto: boolean;
+  titulo: string;
+  onFechar: () => void;
+  children: ReactNode;
+  largura?: 'md' | 'lg' | 'xl';
+}
+
+const LARGURAS = {
+  md: 'max-w-lg',
+  lg: 'max-w-2xl',
+  xl: 'max-w-4xl',
+};
+
+export function Modal({ aberto, titulo, onFechar, children, largura = 'lg' }: ModalProps) {
+  useEffect(() => {
+    if (!aberto) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onFechar();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [aberto, onFechar]);
+
+  if (!aberto) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-texto/40 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modal-titulo"
+      onClick={onFechar}
+    >
+      <div
+        className={`max-h-[90vh] w-full overflow-y-auto rounded-[16px] border border-linha bg-white p-6 ${LARGURAS[largura]}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-4 flex items-center justify-between gap-4 border-b border-linha pb-3">
+          <h2 id="modal-titulo" className="text-lg font-bold text-azul">
+            {titulo}
+          </h2>
+          <button
+            type="button"
+            onClick={onFechar}
+            aria-label="Fechar modal"
+            className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-[12px] border border-linha text-texto hover:bg-nevoa"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}

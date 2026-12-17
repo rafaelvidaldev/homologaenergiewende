@@ -1,0 +1,816 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  ArrowLeft,
+  Copy,
+  Download,
+  ExternalLink,
+  FileText,
+  Printer,
+  Upload,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  gerarBlocoCliente,
+  gerarBlocoEndereco,
+  gerarBlocoEquipamentos,
+  gerarBlocoInstalacao,
+  gerarBlocoLocalizacao,
+  gerarBlocoRecado,
+  gerarBlocoUc,
+  gerarFichaCompleta,
+} from '@/domain/fichaTexto';
+import {
+  formatarCoordenada,
+  formatarData,
+  formatarDataHora,
+  formatarNumero,
+  formatarNumeroFlexivel,
+  LABEL_CATEGORIA_ANEXO,
+  LABEL_STATUS_HOMOLOGACAO,
+  LABEL_TIPO_INVERSOR,
+  LABEL_TIPO_LIGACAO,
+} from '@/domain/formatadores';
+import { calcularPotencias } from '@/domain/potencias';
+import {
+  CATEGORIAS_ANEXO_ENGENHARIA,
+  type CategoriaAnexoEngenharia,
+  type ProjetoItem,
+  type StatusHomologacao,
+  type TipoEquipamento,
+} from '@/domain/types';
+import { queryKeys } from '@/lib/queryKeys';
+import { obterUrlAssinada } from '@/services/anexos';
+import {
+  adicionarAnexoProjeto,
+  atualizarHomologacao,
+  marcarVisto,
+  obterProjetoDetalhe,
+} from '@/services/projetos';
+import { AnexoCard } from '@/components/ui/AnexoCard';
+import { Bloco } from '@/components/ui/Bloco';
+import { Botao } from '@/components/ui/Botao';
+import { CampoInput, CampoSelect, CampoTextarea } from '@/components/ui/Campo';
+import { EstadoVazio, SkeletonBloco } from '@/components/ui/EstadoVazio';
+import { LayoutEngenheiro } from '@/components/ui/Layout';
+import { SeloStatus } from '@/components/ui/Selo';
+import { useAuth } from '@/features/auth/AuthContext';
+import { baixarTudoZip, type ProgressoZip } from './baixarTudo';
+import { CampoCopiavel, CelulaCopiavel } from './CampoCopiavel';
+import {
+  CAMPOS_CLIENTE,
+  CAMPOS_ENDERECO,
+  CAMPOS_INSTALACAO,
+  CAMPOS_LOCALIZACAO,
+  CAMPOS_UC,
+} from './fichaConfig';
+import { MiniMapaSatelite } from './MiniMapaSatelite';
+
+const STATUS_ENGENHARIA: Exclude<StatusHomologacao, 'rascunho'>[] = [
+  'enviado',
+  'em_analise',
+  'pendencia',
+  'protocolado',
+  'aprovado',
+  'vistoria',
+  'ligado',
+  'cancelado',
+];
+
+function BotaoCopiarBloco({ texto, rotulo = 'Copiar bloco' }: { texto: string; rotulo?: string }) {
+  if (!texto) return null;
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(texto);
+          toast.success('Copiado');
+        } catch {
+          toast.error('Não foi possível copiar.');
+        }
+      }}
+      className="no-print inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-[10px] border border-linha bg-nevoa px-3 py-1.5 text-xs font-semibold text-azul hover:border-azul hover:bg-azul hover:text-white"
+    >
+      <Copy className="h-3.5 w-3.5" />
+      {rotulo}
+    </button>
+  );
+}
+
+export function FichaProjetoPage() {
+  const { id } = useParams<{ id: string }>();
+  const { sessao } = useAuth();
+  const queryClient = useQueryClient();
+
+  const { data: detalhe, isLoading, isError } = useQuery({
+    queryKey: queryKeys.projetos.detalhe(id ?? ''),
+    queryFn: () => obterProjetoDetalhe(id!),
+    enabled: Boolean(id),
+  });
+
+  // Estado do bloco Status da homologação
+  const [statusNovo, setStatusNovo] = useState<Exclude<StatusHomologacao, 'rascunho'>>('em_analise');
+  const [pendencia, setPendencia] = useState('');
+  const [protocolo, setProtocolo] = useState('');
+  const [dataProtocolo, setDataProtocolo] = useState('');
+  const [comentario, setComentario] = useState('');
+  const [salvandoStatus, setSalvandoStatus] = useState(false);
+
+  // Upload da engenharia
+  const [categoriaEng, setCategoriaEng] = useState<CategoriaAnexoEngenharia>('art');
+  const [enviandoAnexo, setEnviandoAnexo] = useState(false);
+
+  // Progresso do .zip
+  const [progressoZip, setProgressoZip] = useState<ProgressoZip | null>(null);
+
+  useEffect(() => {
+    if (!id || !detalhe) return;
+    const p = detalhe.projeto;
+
+    if (p.status !== 'rascunho') {
+      setStatusNovo(p.status);
+    }
+    setPendencia(p.pendencia ?? '');
+    setProtocolo(p.protocolo_celesc ?? '');
+    setDataProtocolo(p.data_protocolo ?? '');
+
+    void marcarVisto(id).then(() => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
+    });
+  }, [id, detalhe, queryClient]);
+
+  const resumoPotencias = useMemo(
+    () => calcularPotencias(detalhe?.itens ?? []),
+    [detalhe?.itens],
+  );
+
+  async function abrirDocumentoAssinado(path: string | null | undefined) {
+    if (!path) return;
+    try {
+      const url = await obterUrlAssinada(path);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } catch {
+      toast.error('Não foi possível abrir o documento.');
+    }
+  }
+
+  async function handleCopiarTudo() {
+    if (!detalhe) return;
+    try {
+      const texto = gerarFichaCompleta(detalhe.projeto, detalhe.itens);
+      await navigator.clipboard.writeText(texto);
+      toast.success('Ficha completa copiada');
+    } catch {
+      toast.error('Não foi possível copiar a ficha.');
+    }
+  }
+
+  async function handleBaixarTudo() {
+    if (!detalhe || progressoZip) return;
+    setProgressoZip({ atual: 0, total: 1, mensagem: 'Preparando arquivos...' });
+    try {
+      await baixarTudoZip(detalhe.projeto, detalhe.itens, detalhe.anexos, setProgressoZip);
+      toast.success('Download do pacote .zip iniciado.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao gerar o arquivo .zip.');
+    } finally {
+      setProgressoZip(null);
+    }
+  }
+
+  async function handleUploadEngenharia(files: FileList | null) {
+    if (!id || !files || files.length === 0) return;
+    setEnviandoAnexo(true);
+    try {
+      const papel = sessao?.perfil.papel ?? 'engenheiro';
+      for (const file of Array.from(files)) {
+        await adicionarAnexoProjeto(id, categoriaEng, file, papel);
+      }
+      await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.detalhe(id) });
+      toast.success('Documento da engenharia enviado.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Não foi possível enviar o arquivo.');
+    } finally {
+      setEnviandoAnexo(false);
+    }
+  }
+
+  async function handleSalvarStatus(e: FormEvent) {
+    e.preventDefault();
+    if (!id) return;
+
+    if (statusNovo === 'pendencia' && !pendencia.trim()) {
+      toast.error('Descreva a pendência antes de salvar.');
+      return;
+    }
+
+    setSalvandoStatus(true);
+    try {
+      await atualizarHomologacao({
+        projetoId: id,
+        status: statusNovo,
+        pendencia: pendencia.trim() || null,
+        protocolo: protocolo.trim() || null,
+        dataProtocolo: dataProtocolo || null,
+        comentario: comentario.trim() || null,
+      });
+      setComentario('');
+      await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.detalhe(id) });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
+      toast.success('Status da homologação salvo.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao salvar status.');
+    } finally {
+      setSalvandoStatus(false);
+    }
+  }
+
+  if (isLoading) {
+    return (
+      <LayoutEngenheiro>
+        <div className="space-y-4">
+          <SkeletonBloco linhas={4} />
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <SkeletonBloco />
+            <SkeletonBloco />
+          </div>
+        </div>
+      </LayoutEngenheiro>
+    );
+  }
+
+  if (isError || !detalhe) {
+    return (
+      <LayoutEngenheiro>
+        <EstadoVazio
+          titulo="Ficha não encontrada"
+          descricao="Este projeto não existe ou ainda está em rascunho."
+          acao={
+            <Link to="/painel">
+              <Botao variante="secundario">Voltar para o painel</Botao>
+            </Link>
+          }
+        />
+      </LayoutEngenheiro>
+    );
+  }
+
+  const { projeto, itens, anexos, historico } = detalhe;
+  const anexosAdmin = anexos.filter((a) => a.enviado_por_papel === 'admin');
+  const anexosEngenharia = anexos.filter((a) => a.enviado_por_papel === 'engenheiro');
+
+  const latStr = projeto.latitude != null ? formatarCoordenada(Number(projeto.latitude)) : null;
+  const lngStr = projeto.longitude != null ? formatarCoordenada(Number(projeto.longitude)) : null;
+  const latLngJunto = latStr && lngStr ? `${latStr}, ${lngStr}` : null;
+
+  function renderTabelaEquipamentos(tipo: TipoEquipamento, titulo: string) {
+    const lista = itens.filter((i: ProjetoItem) => i.snapshot.tipo === tipo);
+    if (lista.length === 0) return null;
+
+    return (
+      <div className="space-y-2">
+        <h3 className="text-xs font-bold tracking-wide text-azul uppercase">{titulo}</h3>
+        <div className="overflow-x-auto rounded-[12px] border border-linha">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead>
+              <tr className="border-b border-linha bg-nevoa text-xs font-semibold text-azul">
+                <th className="px-3 py-2">Qtd</th>
+                <th className="px-3 py-2">Marca</th>
+                <th className="px-3 py-2">Modelo</th>
+                <th className="px-3 py-2">Código</th>
+                <th className="px-3 py-2">Potência / Especificação</th>
+                <th className="px-3 py-2">Inmetro</th>
+                <th className="no-print px-3 py-2">Documentos</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-linha/70 bg-white">
+              {lista.map((item) => {
+                const s = item.snapshot;
+                let spec = '';
+                if (tipo === 'modulo' && s.potencia_wp != null) {
+                  spec = `${formatarNumeroFlexivel(Number(s.potencia_wp))} Wp`;
+                } else if (tipo === 'inversor' && s.potencia_nominal_kw != null) {
+                  const partes = [`${formatarNumeroFlexivel(Number(s.potencia_nominal_kw))} kW`];
+                  if (s.fases) partes.push(LABEL_TIPO_LIGACAO[s.fases]);
+                  if (s.tipo_inversor) partes.push(LABEL_TIPO_INVERSOR[s.tipo_inversor]);
+                  spec = partes.join(' · ');
+                } else if (tipo === 'bateria' && s.capacidade_kwh != null) {
+                  const partes = [`${formatarNumeroFlexivel(Number(s.capacidade_kwh))} kWh`];
+                  if (s.potencia_nominal_kw != null) {
+                    partes.push(`${formatarNumeroFlexivel(Number(s.potencia_nominal_kw))} kW`);
+                  }
+                  if (s.tecnologia) partes.push(s.tecnologia);
+                  spec = partes.join(' / ');
+                }
+
+                return (
+                  <tr key={item.id ?? item.equipamento_id}>
+                    <td className="px-2 py-1.5">
+                      <CelulaCopiavel valor={String(item.quantidade)} mono />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <CelulaCopiavel valor={s.marca} />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <CelulaCopiavel valor={s.modelo} />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <CelulaCopiavel valor={s.codigo ?? ''} mono />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <CelulaCopiavel valor={spec} />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <CelulaCopiavel valor={s.registro_inmetro ?? ''} mono />
+                    </td>
+                    <td className="no-print px-3 py-1.5">
+                      <div className="flex flex-wrap gap-1.5">
+                        {s.datasheet_path ? (
+                          <button
+                            type="button"
+                            onClick={() => void abrirDocumentoAssinado(s.datasheet_path)}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-[8px] border border-azul/30 bg-azul/5 px-2.5 py-1 text-xs font-semibold text-azul hover:bg-azul/10"
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                            Datasheet
+                          </button>
+                        ) : null}
+                        {s.certificado_inmetro_path ? (
+                          <button
+                            type="button"
+                            onClick={() => void abrirDocumentoAssinado(s.certificado_inmetro_path)}
+                            className="inline-flex cursor-pointer items-center gap-1 rounded-[8px] border border-azul/30 bg-azul/5 px-2.5 py-1 text-xs font-semibold text-azul hover:bg-azul/10"
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                            Certificado Inmetro
+                          </button>
+                        ) : null}
+                        {!s.datasheet_path && !s.certificado_inmetro_path && (
+                          <span className="text-xs text-texto/45">—</span>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <LayoutEngenheiro>
+      <div className="space-y-6">
+        {/* Cabeçalho exclusivo de impressão A4 */}
+        <div className="hidden border-b border-linha pb-3 print:flex print:items-center print:justify-between">
+          <div>
+            <p className="text-lg font-bold text-azul">
+              Homologa EnergieWende — {projeto.codigo}
+            </p>
+            <p className="text-xs text-texto/75">
+              {projeto.nome} · {projeto.cidade}/{projeto.uf}
+            </p>
+          </div>
+          <p className="text-xs text-texto/75">Impresso em {formatarData(new Date())}</p>
+        </div>
+
+        {/* Topo interativo */}
+        <div className="no-print flex flex-col gap-4 border-b border-linha pb-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-1">
+            <Link
+              to="/painel"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-azul hover:underline"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Voltar para a lista
+            </Link>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-mono text-sm font-bold text-azul">{projeto.codigo}</span>
+              <h1 className="text-2xl font-bold text-texto">{projeto.nome}</h1>
+              <SeloStatus status={projeto.status} />
+            </div>
+            <p className="text-sm text-texto/75">
+              {projeto.cidade}/{projeto.uf}
+              {projeto.enviado_em ? ` · Enviado em ${formatarData(projeto.enviado_em)}` : ''}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Botao onClick={() => void handleCopiarTudo()}>
+              <Copy className="h-4 w-4" />
+              Copiar tudo
+            </Botao>
+            <Botao
+              variante="contorno"
+              onClick={() => void handleBaixarTudo()}
+              carregando={Boolean(progressoZip)}
+            >
+              <Download className="h-4 w-4" />
+              Baixar tudo (.zip)
+            </Botao>
+            <Botao variante="secundario" onClick={() => window.print()}>
+              <Printer className="h-4 w-4" />
+              Imprimir / PDF
+            </Botao>
+          </div>
+        </div>
+
+        {progressoZip && (
+          <div className="no-print rounded-[12px] border border-azul/30 bg-nevoa p-4">
+            <div className="flex items-center justify-between text-xs font-semibold text-azul">
+              <span>{progressoZip.mensagem}</span>
+              <span>
+                {progressoZip.atual} / {progressoZip.total}
+              </span>
+            </div>
+            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-linha/60">
+              <div
+                className="h-full bg-azul transition-all"
+                style={{
+                  width: `${Math.round((progressoZip.atual / Math.max(1, progressoZip.total)) * 100)}%`,
+                }}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Grade bento 2 colunas no desktop, 1 no celular */}
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          {/* 1. Cliente */}
+          <Bloco
+            titulo="1. Cliente"
+            acao={<BotaoCopiarBloco texto={gerarBlocoCliente(projeto)} />}
+          >
+            <div>
+              {CAMPOS_CLIENTE.filter((c) => !c.visivel || c.visivel(projeto)).map((campo) => (
+                <CampoCopiavel
+                  key={campo.chave}
+                  rotulo={campo.rotulo(projeto)}
+                  valor={campo.valor(projeto)}
+                  valorSomenteNumeros={campo.valorSomenteNumeros?.(projeto)}
+                />
+              ))}
+            </div>
+          </Bloco>
+
+          {/* 2. Unidade consumidora e padrão */}
+          <Bloco
+            titulo="2. Unidade consumidora e padrão"
+            acao={<BotaoCopiarBloco texto={gerarBlocoUc(projeto)} />}
+          >
+            <div>
+              {CAMPOS_UC.filter((c) => !c.visivel || c.visivel(projeto)).map((campo) => (
+                <CampoCopiavel
+                  key={campo.chave}
+                  rotulo={campo.rotulo(projeto)}
+                  valor={campo.valor(projeto)}
+                  valorSomenteNumeros={campo.valorSomenteNumeros?.(projeto)}
+                />
+              ))}
+            </div>
+          </Bloco>
+
+          {/* 3. Endereço */}
+          <Bloco
+            titulo="3. Endereço"
+            acao={<BotaoCopiarBloco texto={gerarBlocoEndereco(projeto)} />}
+          >
+            <div>
+              {CAMPOS_ENDERECO.filter((c) => !c.visivel || c.visivel(projeto)).map((campo) => (
+                <CampoCopiavel
+                  key={campo.chave}
+                  rotulo={campo.rotulo(projeto)}
+                  valor={campo.valor(projeto)}
+                  valorSomenteNumeros={campo.valorSomenteNumeros?.(projeto)}
+                />
+              ))}
+            </div>
+          </Bloco>
+
+          {/* 4. Localização */}
+          <Bloco
+            titulo="4. Localização"
+            acao={<BotaoCopiarBloco texto={gerarBlocoLocalizacao(projeto)} />}
+          >
+            <div>
+              {CAMPOS_LOCALIZACAO.map((campo) => (
+                <CampoCopiavel
+                  key={campo.chave}
+                  rotulo={campo.rotulo(projeto)}
+                  valor={campo.valor(projeto)}
+                />
+              ))}
+
+              {latLngJunto && (
+                <div className="no-print mt-3 flex flex-wrap gap-2">
+                  <Botao
+                    variante="secundario"
+                    tamanho="sm"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(latLngJunto);
+                      toast.success('Copiado');
+                    }}
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    Copiar lat, long
+                  </Botao>
+
+                  <a
+                    href={`https://maps.google.com/?q=${latStr},${lngStr}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[12px] border border-azul px-3 py-1.5 text-xs font-semibold text-azul hover:bg-nevoa"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Abrir no Google Maps
+                  </a>
+                </div>
+              )}
+
+              {projeto.latitude != null && projeto.longitude != null && (
+                <MiniMapaSatelite
+                  latitude={Number(projeto.latitude)}
+                  longitude={Number(projeto.longitude)}
+                />
+              )}
+            </div>
+          </Bloco>
+
+          {/* 5. Instalação */}
+          <Bloco
+            titulo="5. Instalação"
+            acao={<BotaoCopiarBloco texto={gerarBlocoInstalacao(projeto)} />}
+            className="lg:col-span-2"
+          >
+            <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
+              {CAMPOS_INSTALACAO.filter((c) => !c.visivel || c.visivel(projeto)).map((campo) => (
+                <CampoCopiavel
+                  key={campo.chave}
+                  rotulo={campo.rotulo(projeto)}
+                  valor={campo.valor(projeto)}
+                />
+              ))}
+            </div>
+          </Bloco>
+
+          {/* 6. Equipamentos */}
+          <Bloco
+            titulo="6. Equipamentos"
+            subtitulo="Clique em qualquer célula da tabela para copiar."
+            acao={<BotaoCopiarBloco texto={gerarBlocoEquipamentos(itens)} />}
+            className="lg:col-span-2"
+          >
+            <div className="space-y-5">
+              {renderTabelaEquipamentos('modulo', 'Módulos')}
+              {renderTabelaEquipamentos('inversor', 'Inversores')}
+              {renderTabelaEquipamentos('bateria', 'Baterias')}
+
+              {/* Resumo calculado */}
+              <div className="grid grid-cols-2 gap-3 rounded-[12px] border border-linha bg-nevoa p-4 sm:grid-cols-3 lg:grid-cols-5">
+                <div>
+                  <p className="text-xl font-bold text-azul">
+                    {formatarNumero(resumoPotencias.potenciaModulosKwp, 2)} kWp
+                  </p>
+                  <p className="text-xs text-texto/70">Potência dos módulos</p>
+                </div>
+
+                <div>
+                  <p className="text-xl font-bold text-azul">
+                    {formatarNumero(resumoPotencias.potenciaInversoresKw, 2)} kW
+                  </p>
+                  <p className="text-xs text-texto/70">Potência dos inversores</p>
+                </div>
+
+                <div>
+                  <p className="text-xl font-bold text-azul">
+                    {resumoPotencias.relacaoCcCa != null
+                      ? formatarNumero(resumoPotencias.relacaoCcCa, 2)
+                      : '—'}
+                  </p>
+                  <p className="text-xs text-texto/70">Relação CC/CA</p>
+                </div>
+
+                {resumoPotencias.capacidadeBateriasKwh > 0 && (
+                  <div>
+                    <p className="text-xl font-bold text-azul">
+                      {formatarNumero(resumoPotencias.capacidadeBateriasKwh, 2)} kWh
+                    </p>
+                    <p className="text-xs text-texto/70">
+                      Baterias
+                      {resumoPotencias.potenciaBateriasKw > 0
+                        ? ` (${formatarNumero(resumoPotencias.potenciaBateriasKw, 2)} kW)`
+                        : ''}
+                    </p>
+                  </div>
+                )}
+
+                {resumoPotencias.potenciaReferenciaKw != null && (
+                  <div>
+                    <p className="text-xl font-bold text-azul">
+                      {formatarNumero(resumoPotencias.potenciaReferenciaKw, 2)} kW
+                    </p>
+                    <p className="text-xs text-texto/70">{resumoPotencias.rotuloReferencia}</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </Bloco>
+
+          {/* 7. Anexos */}
+          <Bloco titulo="7. Anexos" className="lg:col-span-2">
+            <div className="space-y-6">
+              <div>
+                <h3 className="mb-3 text-xs font-bold tracking-wide text-azul uppercase">
+                  Enviados pela EnergieWende ({anexosAdmin.length})
+                </h3>
+                {anexosAdmin.length === 0 ? (
+                  <p className="text-sm text-texto/65">Nenhum anexo enviado pela EnergieWende.</p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {anexosAdmin.map((a) => (
+                      <AnexoCard key={a.id} anexo={a} />
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-linha pt-5">
+                <h3 className="mb-3 text-xs font-bold tracking-wide text-azul uppercase">
+                  Da engenharia ({anexosEngenharia.length})
+                </h3>
+
+                {anexosEngenharia.length > 0 && (
+                  <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {anexosEngenharia.map((a) => (
+                      <AnexoCard key={a.id} anexo={a} />
+                    ))}
+                  </div>
+                )}
+
+                <div className="no-print grid grid-cols-1 gap-3 rounded-[12px] border border-linha bg-nevoa p-4 sm:grid-cols-3">
+                  <CampoSelect
+                    id="categoria-engenharia"
+                    label="Tipo de documento da engenharia"
+                    value={categoriaEng}
+                    onChange={(e) => setCategoriaEng(e.target.value as CategoriaAnexoEngenharia)}
+                  >
+                    {CATEGORIAS_ANEXO_ENGENHARIA.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {LABEL_CATEGORIA_ANEXO[cat]}
+                      </option>
+                    ))}
+                  </CampoSelect>
+
+                  <div className="flex items-end sm:col-span-2">
+                    <label
+                      htmlFor="upload-engenharia"
+                      className="flex min-h-[42px] w-full cursor-pointer items-center justify-center gap-2 rounded-[12px] border border-dashed border-azul bg-white px-4 text-sm font-semibold text-azul hover:bg-nevoa/60"
+                    >
+                      <Upload className="h-4 w-4" />
+                      {enviandoAnexo ? 'Enviando documento...' : 'Enviar documento da engenharia'}
+                    </label>
+                    <input
+                      id="upload-engenharia"
+                      type="file"
+                      multiple
+                      accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,application/pdf,image/*"
+                      className="sr-only"
+                      disabled={enviandoAnexo}
+                      onChange={(e) => {
+                        void handleUploadEngenharia(e.target.files);
+                        e.target.value = '';
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </Bloco>
+
+          {/* 8. Recado da EnergieWende */}
+          <Bloco
+            titulo="8. Recado da EnergieWende"
+            acao={<BotaoCopiarBloco texto={gerarBlocoRecado(projeto)} />}
+            className="lg:col-span-2"
+          >
+            {projeto.observacoes?.trim() ? (
+              <p className="whitespace-pre-line text-sm leading-relaxed text-texto">
+                {projeto.observacoes}
+              </p>
+            ) : (
+              <p className="text-sm text-texto/60">Nenhum recado registrado.</p>
+            )}
+          </Bloco>
+
+          {/* 9. Status da homologação */}
+          <Bloco
+            titulo="9. Status da homologação"
+            fundo="nevoa"
+            className="lg:col-span-2"
+          >
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+              <form onSubmit={handleSalvarStatus} className="no-print space-y-4">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-semibold text-texto/70">Status atual:</span>
+                  <SeloStatus status={projeto.status} />
+                </div>
+
+                <CampoSelect
+                  id="status-homologacao-eng"
+                  label="Novo status"
+                  value={statusNovo}
+                  onChange={(e) =>
+                    setStatusNovo(e.target.value as Exclude<StatusHomologacao, 'rascunho'>)
+                  }
+                >
+                  {STATUS_ENGENHARIA.map((st) => (
+                    <option key={st} value={st}>
+                      {LABEL_STATUS_HOMOLOGACAO[st]}
+                    </option>
+                  ))}
+                </CampoSelect>
+
+                {statusNovo === 'pendencia' && (
+                  <CampoTextarea
+                    id="pendencia-eng"
+                    label="Descrição da pendência"
+                    obrigatorio
+                    value={pendencia}
+                    onChange={(e) => setPendencia(e.target.value)}
+                    placeholder="Explique o que falta ou precisa ser corrigido pela EnergieWende."
+                  />
+                )}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <CampoInput
+                    id="protocolo-celesc"
+                    label="Nº do protocolo Celesc"
+                    value={protocolo}
+                    onChange={(e) => setProtocolo(e.target.value)}
+                    placeholder="Opcional"
+                  />
+                  <CampoInput
+                    id="data-protocolo"
+                    label="Data do protocolo"
+                    type="date"
+                    value={dataProtocolo}
+                    onChange={(e) => setDataProtocolo(e.target.value)}
+                  />
+                </div>
+
+                <CampoTextarea
+                  id="comentario-eng"
+                  label="Comentário para o histórico"
+                  value={comentario}
+                  onChange={(e) => setComentario(e.target.value)}
+                  placeholder="Observação opcional sobre o andamento..."
+                />
+
+                <Botao type="submit" carregando={salvandoStatus}>
+                  Salvar status
+                </Botao>
+              </form>
+
+              <div>
+                <h3 className="text-xs font-bold tracking-wide text-azul uppercase">
+                  Linha do tempo do histórico
+                </h3>
+                {historico.length === 0 ? (
+                  <p className="mt-2 text-sm text-texto/65">Sem movimentações registradas.</p>
+                ) : (
+                  <ol className="mt-3 space-y-2.5">
+                    {historico.map((h) => (
+                      <li
+                        key={h.id}
+                        className="rounded-[12px] border border-linha bg-white px-4 py-3 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-bold text-azul">
+                            {h.status_anterior
+                              ? `${LABEL_STATUS_HOMOLOGACAO[h.status_anterior]} → ${LABEL_STATUS_HOMOLOGACAO[h.status_novo]}`
+                              : LABEL_STATUS_HOMOLOGACAO[h.status_novo]}
+                          </span>
+                          <span className="text-texto/60">
+                            {formatarDataHora(h.created_at)} ·{' '}
+                            {h.autor_papel === 'engenheiro' ? 'Engenheiro' : 'EnergieWende'}
+                          </span>
+                        </div>
+                        {h.comentario && (
+                          <p className="mt-1.5 text-sm text-texto">{h.comentario}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+            </div>
+          </Bloco>
+        </div>
+      </div>
+    </LayoutEngenheiro>
+  );
+}
