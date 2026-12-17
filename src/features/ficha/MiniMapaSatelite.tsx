@@ -1,10 +1,21 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { MapContainer, Marker, TileLayer } from 'react-leaflet';
+import {
+  CircleMarker,
+  LayersControl,
+  MapContainer,
+  Marker,
+  Polygon,
+  Polyline,
+  TileLayer,
+  Tooltip,
+} from 'react-leaflet';
+import { formatarNumero } from '@/domain/formatadores';
+import { CORES_DEMARCACAO, type DemarcacaoMapa } from '@/domain/geometria';
 
 const ICONE_PINO = L.divIcon({
   className: 'ew-map-pin',
-  html: `<div style="width:18px;height:18px;border-radius:9999px;background:#0B1E6D;border:3px solid #FFC400;box-shadow:0 2px 6px rgba(0,0,0,0.35);"></div>`,
+  html: `<div style="width:18px;height:18px;border-radius:9999px;background:#0B1E6D;border:3px solid #FFC400;box-shadow:0 2px 6px rgba(0,0,0,0.4);"></div>`,
   iconSize: [18, 18],
   iconAnchor: [9, 9],
 });
@@ -12,24 +23,140 @@ const ICONE_PINO = L.divIcon({
 interface MiniMapaSateliteProps {
   latitude: number;
   longitude: number;
+  demarcacoes?: DemarcacaoMapa[];
 }
 
-export function MiniMapaSatelite({ latitude, longitude }: MiniMapaSateliteProps) {
+export function MiniMapaSatelite({
+  latitude,
+  longitude,
+  demarcacoes = [],
+}: MiniMapaSateliteProps) {
   return (
-    <div className="no-print mt-3 overflow-hidden rounded-[12px] border border-linha">
-      <MapContainer
-        center={[latitude, longitude]}
-        zoom={18}
-        scrollWheelZoom={false}
-        className="h-[200px] w-full"
-      >
-        <TileLayer
-          url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-          attribution="Tiles &copy; Esri"
-          maxZoom={19}
-        />
-        <Marker position={[latitude, longitude]} icon={ICONE_PINO} />
-      </MapContainer>
+    <div className="no-print mt-3 space-y-2.5">
+      <div className="overflow-hidden rounded-[12px] border border-linha">
+        <MapContainer
+          center={[latitude, longitude]}
+          zoom={19}
+          maxZoom={22}
+          scrollWheelZoom
+          className="h-[260px] w-full"
+        >
+          <LayersControl position="topright">
+            <LayersControl.BaseLayer checked name="Híbrido (Satélite + Ruas)">
+              <TileLayer
+                url="https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
+                attribution="Map data &copy; Google"
+                maxNativeZoom={20}
+                maxZoom={22}
+              />
+            </LayersControl.BaseLayer>
+            <LayersControl.BaseLayer name="Satélite puro">
+              <TileLayer
+                url="https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}"
+                attribution="Imagery &copy; Google"
+                maxNativeZoom={20}
+                maxZoom={22}
+              />
+            </LayersControl.BaseLayer>
+            <LayersControl.BaseLayer name="Mapa (Ruas)">
+              <TileLayer
+                url="https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"
+                attribution="Map data &copy; Google"
+                maxNativeZoom={20}
+                maxZoom={22}
+              />
+            </LayersControl.BaseLayer>
+          </LayersControl>
+
+          <Marker position={[latitude, longitude]} icon={ICONE_PINO} />
+
+          {demarcacoes.map((dem) => {
+            const cor = CORES_DEMARCACAO[dem.categoria];
+            if (dem.tipo === 'poligono' && dem.coordenadas.length >= 3) {
+              return (
+                <Polygon
+                  key={dem.id}
+                  positions={dem.coordenadas}
+                  pathOptions={{
+                    color: cor.stroke,
+                    fillColor: cor.fill,
+                    fillOpacity: 0.3,
+                    weight: 2.5,
+                  }}
+                >
+                  <Tooltip sticky>
+                    {dem.rotulo}
+                    {dem.areaM2 != null ? ` (${formatarNumero(dem.areaM2, 2)} m²)` : ''}
+                  </Tooltip>
+                </Polygon>
+              );
+            }
+            if (dem.tipo === 'linha' && dem.coordenadas.length >= 2) {
+              return (
+                <Polyline
+                  key={dem.id}
+                  positions={dem.coordenadas}
+                  pathOptions={{ color: cor.stroke, weight: 3 }}
+                >
+                  <Tooltip sticky>
+                    {dem.rotulo}
+                    {dem.distanciaM != null ? ` (${formatarNumero(dem.distanciaM, 2)} m)` : ''}
+                  </Tooltip>
+                </Polyline>
+              );
+            }
+            if (dem.tipo === 'ponto' && dem.coordenadas[0]) {
+              return (
+                <CircleMarker
+                  key={dem.id}
+                  center={dem.coordenadas[0]}
+                  radius={7}
+                  pathOptions={{
+                    color: cor.stroke,
+                    fillColor: cor.fill,
+                    fillOpacity: 0.9,
+                    weight: 2,
+                  }}
+                >
+                  <Tooltip>{dem.rotulo}</Tooltip>
+                </CircleMarker>
+              );
+            }
+            return null;
+          })}
+        </MapContainer>
+      </div>
+
+      {demarcacoes.length > 0 && (
+        <div className="rounded-[12px] border border-linha bg-nevoa p-3">
+          <p className="text-xs font-bold text-azul">
+            Demarcações da instalação ({demarcacoes.length})
+          </p>
+          <ul className="mt-2 space-y-1.5 text-xs">
+            {demarcacoes.map((dem) => {
+              const cor = CORES_DEMARCACAO[dem.categoria];
+              return (
+                <li key={dem.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 font-medium text-texto">
+                    <span
+                      className="h-2.5 w-2.5 rounded-full border"
+                      style={{ backgroundColor: cor.fill, borderColor: cor.stroke }}
+                    />
+                    {dem.rotulo}{' '}
+                    <span className="text-texto/60">({cor.label})</span>
+                  </span>
+                  {dem.areaM2 != null && (
+                    <strong className="text-azul">{formatarNumero(dem.areaM2, 2)} m²</strong>
+                  )}
+                  {dem.distanciaM != null && (
+                    <strong className="text-azul">{formatarNumero(dem.distanciaM, 2)} m</strong>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

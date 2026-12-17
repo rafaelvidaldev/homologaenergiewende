@@ -133,11 +133,17 @@ export function PainelEngenheiroPage() {
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-xs font-semibold text-azul">
                           {projeto.codigo}
                         </span>
                         {ehNovo && <SeloDestaque texto="Novo" variante="novo" />}
+                        {projeto.editado_apos_envio && (
+                          <SeloDestaque
+                            texto={`Editado após o envio (v${projeto.versao ?? 1})`}
+                            variante="atualizado"
+                          />
+                        )}
                       </div>
                       <h2 className="mt-1 text-base font-bold text-texto">{projeto.nome}</h2>
                     </div>

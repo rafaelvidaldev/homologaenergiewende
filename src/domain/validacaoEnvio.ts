@@ -39,6 +39,7 @@ export type DadosProjetoEnvio = Pick<
   | 'longitude'
   | 'tipo_instalacao'
   | 'tipo_telhado'
+  | 'beneficiarias'
 >;
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -51,7 +52,7 @@ export function validarParaEnvio(
   const erros: ErroValidacaoEnvio[] = [];
   const avisos: AvisoValidacaoEnvio[] = [];
 
-  // 1. Cliente
+  // 1. Cliente (e-mail e telefone são opcionais; validados apenas se preenchidos)
   if (!projeto.nome.trim()) {
     erros.push({
       campo: 'nome',
@@ -83,19 +84,19 @@ export function validarParaEnvio(
   }
 
   const telefoneDigitos = limparDigitos(projeto.telefone);
-  if (telefoneDigitos.length < 10 || telefoneDigitos.length > 11) {
+  if (telefoneDigitos.length > 0 && (telefoneDigitos.length < 10 || telefoneDigitos.length > 11)) {
     erros.push({
       campo: 'telefone',
       secao: 'Cliente',
-      mensagem: 'Informe um telefone com DDD.',
+      mensagem: 'Se preenchido, informe um telefone válido com DDD.',
     });
   }
 
-  if (!EMAIL_REGEX.test(projeto.email.trim())) {
+  if (projeto.email.trim().length > 0 && !EMAIL_REGEX.test(projeto.email.trim())) {
     erros.push({
       campo: 'email',
       secao: 'Cliente',
-      mensagem: 'Informe um e-mail válido.',
+      mensagem: 'Se preenchido, informe um e-mail válido.',
     });
   }
 
@@ -220,6 +221,22 @@ export function validarParaEnvio(
       secao: 'Equipamentos',
       mensagem: 'Adicione pelo menos 1 inversor.',
     });
+  }
+
+  // 6. Distribuição de créditos (opcional — bloqueia apenas se soma > 100%)
+  const beneficiarias = projeto.beneficiarias ?? [];
+  if (beneficiarias.length > 0) {
+    const somaPercentual = beneficiarias.reduce(
+      (acc, b) => acc + (Number(b.percentual) || 0),
+      0,
+    );
+    if (Math.round(somaPercentual * 100) / 100 > 100) {
+      erros.push({
+        campo: 'secao-creditos',
+        secao: 'Distribuição de créditos de energia',
+        mensagem: `A soma dos percentuais das unidades beneficiárias (${somaPercentual.toFixed(2)}%) não pode ultrapassar 100%.`,
+      });
+    }
   }
 
   // Avisos que não bloqueiam o envio

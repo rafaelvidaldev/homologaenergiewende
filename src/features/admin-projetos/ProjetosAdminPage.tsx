@@ -8,9 +8,10 @@ import {
   formatarData,
   formatarDataHora,
   formatarNumero,
+  LABEL_CLASSIFICACAO_UC,
   LABEL_STATUS_HOMOLOGACAO,
 } from '@/domain/formatadores';
-import type { StatusHomologacao } from '@/domain/types';
+import type { ClassificacaoUc, StatusHomologacao } from '@/domain/types';
 import { queryKeys } from '@/lib/queryKeys';
 import {
   limparAnexosOfflineDoRascunho,
@@ -57,6 +58,7 @@ export function ProjetosAdminPage() {
   const queryClient = useQueryClient();
   const online = useStatusConexao();
   const [statusFiltro, setStatusFiltro] = useState<StatusHomologacao | 'todos'>('todos');
+  const [classificacaoFiltro, setClassificacaoFiltro] = useState<ClassificacaoUc | 'todas'>('todas');
   const [busca, setBusca] = useState('');
   const [rascunhosLocais, setRascunhosLocais] = useState<RascunhoLocalDados[]>([]);
 
@@ -107,6 +109,9 @@ export function ProjetosAdminPage() {
   const projetosFiltrados = useMemo(() => {
     return todosProjetos.filter((p) => {
       if (statusFiltro !== 'todos' && p.status !== statusFiltro) return false;
+      if (classificacaoFiltro !== 'todas' && p.classificacao_uc !== classificacaoFiltro) {
+        return false;
+      }
       const termo = busca.trim().toLowerCase();
       if (!termo) return true;
       const digitos = termo.replace(/\D/g, '');
@@ -115,7 +120,7 @@ export function ProjetosAdminPage() {
       if (digitos && p.documento.includes(digitos)) return true;
       return false;
     });
-  }, [todosProjetos, statusFiltro, busca]);
+  }, [todosProjetos, statusFiltro, classificacaoFiltro, busca]);
 
   async function handleExcluirRascunhoLocal(rascunho: RascunhoLocalDados) {
     if (!window.confirm('Excluir este rascunho local permanentemente deste aparelho?')) return;
@@ -328,7 +333,24 @@ export function ProjetosAdminPage() {
             />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="filtro-classificacao-admin" className="text-xs font-semibold text-texto/70">
+              Classe:
+            </label>
+            <select
+              id="filtro-classificacao-admin"
+              value={classificacaoFiltro}
+              onChange={(e) => setClassificacaoFiltro(e.target.value as ClassificacaoUc | 'todas')}
+              className="min-h-[42px] rounded-[12px] border border-linha bg-white px-3 text-sm text-texto focus:border-azul focus:outline-none"
+            >
+              <option value="todas">Todas</option>
+              {(Object.keys(LABEL_CLASSIFICACAO_UC) as ClassificacaoUc[]).map((cl) => (
+                <option key={cl} value={cl}>
+                  {LABEL_CLASSIFICACAO_UC[cl]}
+                </option>
+              ))}
+            </select>
+
             <label htmlFor="filtro-status-admin" className="text-xs font-semibold text-texto/70">
               Status:
             </label>
@@ -416,10 +438,16 @@ export function ProjetosAdminPage() {
                     <SeloStatus status={projeto.status} />
                   </div>
 
-                  {(atualizadoEng || temRevisaoLocal) && (
+                  {(atualizadoEng || temRevisaoLocal || projeto.editado_apos_envio) && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {atualizadoEng && (
                         <SeloDestaque texto="Atualizado pelo engenheiro" variante="atualizado" />
+                      )}
+                      {projeto.editado_apos_envio && (
+                        <SeloDestaque
+                          texto={`Editado após o envio (v${projeto.versao ?? 1})`}
+                          variante="neutro"
+                        />
                       )}
                       {temRevisaoLocal && (
                         <SeloDestaque texto="Revisão em rascunho" variante="novo" />

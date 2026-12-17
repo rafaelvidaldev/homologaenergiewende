@@ -8,6 +8,24 @@ interface ItemInput {
   snapshot: Record<string, unknown>;
 }
 
+interface BeneficiariaInput {
+  id?: string;
+  numero_uc?: string;
+  titular?: string;
+  documento?: string;
+  endereco?: string;
+  distribuidora?: string;
+  percentual?: number;
+  observacoes?: string;
+}
+
+interface CampoDiff {
+  campo: string;
+  rotulo: string;
+  antes: string;
+  depois: string;
+}
+
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUS_VALIDOS = new Set([
   'rascunho',
@@ -20,6 +38,119 @@ const STATUS_VALIDOS = new Set([
   'ligado',
   'cancelado',
 ]);
+
+const CAMPOS_RASTREADOS: { chave: string; rotulo: string }[] = [
+  { chave: 'nome', rotulo: 'Nome / Razão social' },
+  { chave: 'documento', rotulo: 'CPF / CNPJ' },
+  { chave: 'data_nascimento', rotulo: 'Data de nascimento' },
+  { chave: 'email', rotulo: 'E-mail' },
+  { chave: 'telefone', rotulo: 'Telefone' },
+  { chave: 'numero_uc', rotulo: 'Nº da UC' },
+  { chave: 'distribuidora', rotulo: 'Distribuidora' },
+  { chave: 'tipo_ligacao', rotulo: 'Tipo de ligação' },
+  { chave: 'classificacao_uc', rotulo: 'Classificação da UC' },
+  { chave: 'disjuntor_geral_a', rotulo: 'Disjuntor geral (A)' },
+  { chave: 'cep', rotulo: 'CEP' },
+  { chave: 'logradouro', rotulo: 'Logradouro' },
+  { chave: 'numero', rotulo: 'Número' },
+  { chave: 'complemento', rotulo: 'Complemento' },
+  { chave: 'bairro', rotulo: 'Bairro' },
+  { chave: 'cidade', rotulo: 'Cidade' },
+  { chave: 'uf', rotulo: 'UF' },
+  { chave: 'latitude', rotulo: 'Latitude' },
+  { chave: 'longitude', rotulo: 'Longitude' },
+  { chave: 'tipo_instalacao', rotulo: 'Tipo de instalação' },
+  { chave: 'tipo_telhado', rotulo: 'Tipo de telhado' },
+  { chave: 'situacao_ambiental', rotulo: 'Documentação ambiental' },
+  { chave: 'observacoes_ambiental', rotulo: 'Observações ambientais' },
+  { chave: 'observacoes', rotulo: 'Recado para o engenheiro' },
+];
+
+function normalizarValorDiff(valor: unknown): string {
+  if (valor == null || valor === '') return '—';
+  if (valor instanceof Date) return valor.toISOString().slice(0, 10);
+  return String(valor).trim() || '—';
+}
+
+function resumirItens(itens: readonly ItemInput[]): string {
+  if (itens.length === 0) return 'Nenhum equipamento';
+  return itens
+    .map((i) => {
+      const marca = String(i.snapshot?.marca ?? '');
+      const modelo = String(i.snapshot?.modelo ?? '');
+      return `${i.quantidade}x ${marca} ${modelo}`.trim();
+    })
+    .sort()
+    .join('; ');
+}
+
+function calcularDiffProjeto(
+  anterior: Record<string, unknown>,
+  novo: Record<string, unknown>,
+  itensAnteriores: ItemInput[],
+  itensNovos: ItemInput[],
+): CampoDiff[] {
+  const diffs: CampoDiff[] = [];
+
+  for (const { chave, rotulo } of CAMPOS_RASTREADOS) {
+    const a = normalizarValorDiff(anterior[chave]);
+    const b = normalizarValorDiff(novo[chave]);
+    if (a !== b) {
+      diffs.push({ campo: chave, rotulo, antes: a, depois: b });
+    }
+  }
+
+  const demAnt = JSON.stringify(anterior.demarcacoes ?? []);
+  const demNovo = JSON.stringify(novo.demarcacoes ?? []);
+  if (demAnt !== demNovo) {
+    const qtdAnt = Array.isArray(anterior.demarcacoes) ? anterior.demarcacoes.length : 0;
+    const qtdNovo = Array.isArray(novo.demarcacoes) ? novo.demarcacoes.length : 0;
+    diffs.push({
+      campo: 'demarcacoes',
+      rotulo: 'Demarcações no mapa',
+      antes: `${qtdAnt} demarcação(ões)`,
+      depois: `${qtdNovo} demarcação(ões)`,
+    });
+  }
+
+  const benAnt = JSON.stringify(anterior.beneficiarias ?? []);
+  const benNovo = JSON.stringify(novo.beneficiarias ?? []);
+  if (benAnt !== benNovo) {
+    const qtdAnt = Array.isArray(anterior.beneficiarias) ? anterior.beneficiarias.length : 0;
+    const qtdNovo = Array.isArray(novo.beneficiarias) ? novo.beneficiarias.length : 0;
+    diffs.push({
+      campo: 'beneficiarias',
+      rotulo: 'Distribuição de créditos',
+      antes: `${qtdAnt} unidade(s) beneficiária(s)`,
+      depois: `${qtdNovo} unidade(s) beneficiária(s)`,
+    });
+  }
+
+  const eqAnt = resumirItens(itensAnteriores);
+  const eqNovo = resumirItens(itensNovos);
+  if (eqAnt !== eqNovo) {
+    diffs.push({
+      campo: 'equipamentos',
+      rotulo: 'Equipamentos',
+      antes: eqAnt,
+      depois: eqNovo,
+    });
+  }
+
+  return diffs;
+}
+
+function validarBeneficiarias(raw: unknown): string | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const soma = (raw as BeneficiariaInput[]).reduce(
+    (acc, item) => acc + (Number(item.percentual) || 0),
+    0,
+  );
+  if (Math.round(soma * 100) / 100 > 100) {
+    return 'A soma dos percentuais de distribuição de créditos não pode ultrapassar 100%.';
+  }
+  return null;
+}
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const sessao = obterSessaoRequest(req);
@@ -36,7 +167,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   try {
     // ------------------------------------------------------------------------
-    // GET: detalhe por ?id=... ou listagem otimizada (agregação no Postgres)
+    // GET: detalhe por ?id=... ou listagem otimizada
     // ------------------------------------------------------------------------
     if (req.method === 'GET') {
       if (id) {
@@ -49,7 +180,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           return res.status(404).json({ error: 'Projeto não encontrado.' });
         }
 
-        const [itensRes, anexosRes, histRes] = await Promise.all([
+        const [itensRes, anexosRes, histRes, revRes] = await Promise.all([
           pool.query(
             'select id, projeto_id, equipamento_id, quantidade, snapshot, created_at from public.projeto_itens where projeto_id = $1 order by created_at asc',
             [id],
@@ -62,6 +193,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             'select id, projeto_id, status_anterior, status_novo, comentario, autor_papel, created_at from public.projeto_historico where projeto_id = $1 order by created_at desc',
             [id],
           ),
+          pool.query(
+            'select id, projeto_id, versao, autor_nome, autor_papel, campos_alterados, resumo, visto_engenheiro, created_at from public.projeto_revisoes where projeto_id = $1 order by versao desc',
+            [id],
+          ),
         ]);
 
         return res.status(200).json({
@@ -69,14 +204,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           itens: itensRes.rows,
           anexos: anexosRes.rows,
           historico: histRes.rows,
+          revisoes: revRes.rows,
         });
       }
 
       const escopo = typeof req.query.escopo === 'string' ? req.query.escopo : 'admin';
       const somenteNaoRascunho = sessao.papel === 'engenheiro' || escopo === 'painel';
 
-      // Otimização de egress (neon-postgres): seleciona apenas colunas da lista
-      // e agrega kWp dos módulos direto no Postgres sem trafegar JSONB pela rede.
       const { rows } = await pool.query(
         `select
            p.id,
@@ -86,8 +220,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
            p.nome,
            p.documento,
            p.numero_uc,
+           p.classificacao_uc,
            p.cidade,
            p.uf,
+           p.versao,
+           p.editado_apos_envio,
+           p.editado_apos_envio_em,
            p.enviado_em,
            p.visto_engenheiro_em,
            p.atualizado_engenheiro_em,
@@ -136,6 +274,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const p = body.payload ?? {};
       const itens = Array.isArray(body.itens) ? body.itens : [];
 
+      const erroBen = validarBeneficiarias(p.beneficiarias);
+      if (erroBen) return res.status(400).json({ error: erroBen });
+
       const client = await pool.connect();
       try {
         await client.query('begin');
@@ -143,14 +284,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const insertRes = await client.query(
           `insert into public.projetos (
             codigo, status, tipo_pessoa, nome, documento, data_nascimento,
-            email, telefone, numero_uc, distribuidora, tipo_ligacao, disjuntor_geral_a,
-            cep, logradouro, numero, complemento, bairro, cidade, uf,
-            latitude, longitude, tipo_instalacao, tipo_telhado, observacoes, created_by
+            email, telefone, numero_uc, distribuidora, tipo_ligacao, classificacao_uc,
+            disjuntor_geral_a, cep, logradouro, numero, complemento, bairro, cidade, uf,
+            latitude, longitude, demarcacoes, tipo_instalacao, tipo_telhado,
+            situacao_ambiental, observacoes_ambiental, beneficiarias, observacoes, created_by
           ) values (
             '', 'rascunho', $1, $2, $3, $4,
             $5, $6, $7, $8, $9, $10,
-            $11, $12, $13, $14, $15, $16, $17,
-            $18, $19, $20, $21, $22, $23
+            $11, $12, $13, $14, $15, $16, $17, $18,
+            $19, $20, $21::jsonb, $22, $23,
+            $24, $25, $26::jsonb, $27, $28
           ) returning *`,
           [
             p.tipo_pessoa ?? 'fisica',
@@ -162,6 +305,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             p.numero_uc ?? '',
             p.distribuidora || 'Celesc',
             p.tipo_ligacao || null,
+            p.classificacao_uc || null,
             p.disjuntor_geral_a ?? null,
             p.cep ?? '',
             p.logradouro ?? '',
@@ -172,8 +316,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             p.uf || 'SC',
             p.latitude ?? null,
             p.longitude ?? null,
+            JSON.stringify(Array.isArray(p.demarcacoes) ? p.demarcacoes : []),
             p.tipo_instalacao || null,
             p.tipo_telhado || null,
+            p.situacao_ambiental || null,
+            p.observacoes_ambiental || null,
+            JSON.stringify(Array.isArray(p.beneficiarias) ? p.beneficiarias : []),
             p.observacoes || null,
             sessao.sub,
           ],
@@ -208,7 +356,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // ------------------------------------------------------------------------
-    // PUT: editar projeto completo (apenas admin)
+    // PUT: editar projeto (com versionamento e auditoria quando já enviado)
     // ------------------------------------------------------------------------
     if (req.method === 'PUT') {
       if (sessao.papel !== 'admin') {
@@ -225,19 +373,52 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const p = body.payload ?? {};
       const itens = Array.isArray(body.itens) ? body.itens : [];
 
+      const erroBen = validarBeneficiarias(p.beneficiarias);
+      if (erroBen) return res.status(400).json({ error: erroBen });
+
       const client = await pool.connect();
       try {
         await client.query('begin');
+
+        const atualRes = await client.query(
+          'select * from public.projetos where id = $1 for update',
+          [id],
+        );
+        const anterior = atualRes.rows[0] as Record<string, unknown> | undefined;
+        if (!anterior) {
+          await client.query('rollback');
+          return res.status(404).json({ error: 'Projeto não encontrado.' });
+        }
+
+        const itensAntRes = await client.query(
+          'select equipamento_id, quantidade, snapshot from public.projeto_itens where projeto_id = $1',
+          [id],
+        );
+        const itensAnteriores = itensAntRes.rows as ItemInput[];
+
+        const jaEnviado = anterior.status !== 'rascunho';
+        const diffs = jaEnviado
+          ? calcularDiffProjeto(anterior, p, itensAnteriores, itens)
+          : [];
+        const novaVersao =
+          jaEnviado && diffs.length > 0 ? Number(anterior.versao ?? 1) + 1 : Number(anterior.versao ?? 1);
 
         const updateRes = await client.query(
           `update public.projetos set
             tipo_pessoa = $1, nome = $2, documento = $3, data_nascimento = $4,
             email = $5, telefone = $6, numero_uc = $7, distribuidora = $8,
-            tipo_ligacao = $9, disjuntor_geral_a = $10, cep = $11, logradouro = $12,
-            numero = $13, complemento = $14, bairro = $15, cidade = $16, uf = $17,
-            latitude = $18, longitude = $19, tipo_instalacao = $20, tipo_telhado = $21,
-            observacoes = $22
-          where id = $23 returning *`,
+            tipo_ligacao = $9, classificacao_uc = $10, disjuntor_geral_a = $11,
+            cep = $12, logradouro = $13, numero = $14, complemento = $15,
+            bairro = $16, cidade = $17, uf = $18,
+            latitude = $19, longitude = $20, demarcacoes = $21::jsonb,
+            tipo_instalacao = $22, tipo_telhado = $23,
+            situacao_ambiental = $24, observacoes_ambiental = $25,
+            beneficiarias = $26::jsonb, observacoes = $27,
+            versao = $28,
+            editado_apos_envio = case when $29 then true else editado_apos_envio end,
+            editado_apos_envio_em = case when $29 then now() else editado_apos_envio_em end,
+            editado_por_nome = case when $29 then $30 else editado_por_nome end
+          where id = $31 returning *`,
           [
             p.tipo_pessoa ?? 'fisica',
             p.nome ?? '',
@@ -248,6 +429,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             p.numero_uc ?? '',
             p.distribuidora || 'Celesc',
             p.tipo_ligacao || null,
+            p.classificacao_uc || null,
             p.disjuntor_geral_a ?? null,
             p.cep ?? '',
             p.logradouro ?? '',
@@ -258,18 +440,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             p.uf || 'SC',
             p.latitude ?? null,
             p.longitude ?? null,
+            JSON.stringify(Array.isArray(p.demarcacoes) ? p.demarcacoes : []),
             p.tipo_instalacao || null,
             p.tipo_telhado || null,
+            p.situacao_ambiental || null,
+            p.observacoes_ambiental || null,
+            JSON.stringify(Array.isArray(p.beneficiarias) ? p.beneficiarias : []),
             p.observacoes || null,
+            novaVersao,
+            jaEnviado && diffs.length > 0,
+            sessao.nome,
             id,
           ],
         );
-
-        const atualizado = updateRes.rows[0];
-        if (!atualizado) {
-          await client.query('rollback');
-          return res.status(404).json({ error: 'Projeto não encontrado.' });
-        }
 
         await client.query('delete from public.projeto_itens where projeto_id = $1', [id]);
         for (const item of itens) {
@@ -282,8 +465,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           }
         }
 
+        if (jaEnviado && diffs.length > 0) {
+          const resumo = `Editado após o envio (v${novaVersao}): ${diffs.map((d) => d.rotulo).join(', ')}.`;
+          await client.query(
+            `insert into public.projeto_revisoes (
+              projeto_id, versao, autor_nome, autor_papel, campos_alterados, resumo, visto_engenheiro
+            ) values ($1, $2, $3, $4, $5::jsonb, $6, false)`,
+            [id, novaVersao, sessao.nome, sessao.papel, JSON.stringify(diffs), resumo],
+          );
+
+          await client.query(
+            `insert into public.projeto_historico (projeto_id, status_anterior, status_novo, comentario, autor_papel)
+             values ($1, $2, $2, $3, 'admin')`,
+            [id, anterior.status, resumo],
+          );
+        }
+
         await client.query('commit');
-        return res.status(200).json(atualizado);
+        return res.status(200).json(updateRes.rows[0]);
       } catch (err) {
         await client.query('rollback');
         throw err;
@@ -317,6 +516,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             [id],
           );
         }
+        return res.status(200).json({ ok: true });
+      }
+
+      if (action === 'confirmar_revisoes_engenheiro') {
+        await pool.query(
+          `update public.projeto_revisoes
+           set visto_engenheiro = true
+           where projeto_id = $1 and visto_engenheiro = false`,
+          [id],
+        );
         return res.status(200).json({ ok: true });
       }
 

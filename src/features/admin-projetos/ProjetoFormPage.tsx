@@ -26,21 +26,27 @@ import {
   formatarNumeroFlexivel,
   formatarTelefone,
   LABEL_CATEGORIA_ANEXO,
+  LABEL_CLASSIFICACAO_UC,
+  LABEL_SITUACAO_AMBIENTAL,
   LABEL_STATUS_HOMOLOGACAO,
   limparDigitos,
 } from '@/domain/formatadores';
+import type { DemarcacaoMapa } from '@/domain/geometria';
 import { calcularPotencias } from '@/domain/potencias';
 import {
   CATEGORIAS_ANEXO_ADMIN,
   type CategoriaAnexoAdmin,
+  type ClassificacaoUc,
   type Equipamento,
   type ProjetoAnexo,
+  type SituacaoAmbiental,
   type StatusHomologacao,
   type TipoEquipamento,
   type TipoInstalacao,
   type TipoLigacao,
   type TipoPessoa,
   type TipoTelhado,
+  type UnidadeBeneficiaria,
 } from '@/domain/types';
 import {
   validarParaEnvio,
@@ -87,9 +93,10 @@ import { CampoInput, CampoSelect, CampoTextarea } from '@/components/ui/Campo';
 import { SkeletonBloco } from '@/components/ui/EstadoVazio';
 import { LayoutAdmin } from '@/components/ui/Layout';
 import { Modal } from '@/components/ui/Modal';
-import { SeloStatus } from '@/components/ui/Selo';
+import { SeloDestaque, SeloStatus } from '@/components/ui/Selo';
 import { EquipamentoForm } from '@/features/admin-equipamentos/EquipamentoForm';
 import { MapaLocalizacao } from './MapaLocalizacao';
+import { SecaoCreditosEnergia } from './SecaoCreditosEnergia';
 
 type StatusAutosave = 'salvo' | 'pendente' | 'salvando' | 'offline' | 'revisao';
 
@@ -145,6 +152,7 @@ export function ProjetoFormPage() {
   const [numeroUc, setNumeroUc] = useState('');
   const [distribuidora, setDistribuidora] = useState('Celesc');
   const [tipoLigacao, setTipoLigacao] = useState<TipoLigacao | ''>('');
+  const [classificacaoUc, setClassificacaoUc] = useState<ClassificacaoUc | ''>('');
   const [disjuntorGeralA, setDisjuntorGeralA] = useState('');
 
   const [cep, setCep] = useState('');
@@ -157,9 +165,13 @@ export function ProjetoFormPage() {
   const [uf, setUf] = useState('SC');
   const [latitude, setLatitude] = useState<number | null>(null);
   const [longitude, setLongitude] = useState<number | null>(null);
+  const [demarcacoes, setDemarcacoes] = useState<DemarcacaoMapa[]>([]);
 
   const [tipoInstalacao, setTipoInstalacao] = useState<TipoInstalacao | ''>('telhado');
   const [tipoTelhado, setTipoTelhado] = useState<TipoTelhado | ''>('');
+  const [situacaoAmbiental, setSituacaoAmbiental] = useState<SituacaoAmbiental | ''>('');
+  const [observacoesAmbiental, setObservacoesAmbiental] = useState('');
+  const [beneficiarias, setBeneficiarias] = useState<UnidadeBeneficiaria[]>([]);
   const [observacoes, setObservacoes] = useState('');
 
   const [itens, setItens] = useState<ItemProjetoInput[]>([]);
@@ -232,6 +244,7 @@ export function ProjetoFormPage() {
       numero_uc: numeroUc.trim(),
       distribuidora: distribuidora.trim() || 'Celesc',
       tipo_ligacao: tipoLigacao || null,
+      classificacao_uc: classificacaoUc || null,
       disjuntor_geral_a: Number.isFinite(disjuntorNum) && disjuntorNum > 0 ? disjuntorNum : null,
       cep: limparDigitos(cep),
       logradouro: logradouro.trim(),
@@ -242,8 +255,12 @@ export function ProjetoFormPage() {
       uf: uf.trim().toUpperCase() || 'SC',
       latitude,
       longitude,
+      demarcacoes,
       tipo_instalacao: tipoInstalacao || null,
       tipo_telhado: tipoInstalacao === 'telhado' && tipoTelhado ? tipoTelhado : null,
+      situacao_ambiental: tipoInstalacao === 'solo' && situacaoAmbiental ? situacaoAmbiental : null,
+      observacoes_ambiental: tipoInstalacao === 'solo' ? observacoesAmbiental.trim() || null : null,
+      beneficiarias,
       observacoes: observacoes.trim() || null,
     };
   }, [
@@ -256,6 +273,7 @@ export function ProjetoFormPage() {
     numeroUc,
     distribuidora,
     tipoLigacao,
+    classificacaoUc,
     disjuntorGeralA,
     cep,
     logradouro,
@@ -266,8 +284,12 @@ export function ProjetoFormPage() {
     uf,
     latitude,
     longitude,
+    demarcacoes,
     tipoInstalacao,
     tipoTelhado,
+    situacaoAmbiental,
+    observacoesAmbiental,
+    beneficiarias,
     observacoes,
   ]);
 
@@ -282,6 +304,7 @@ export function ProjetoFormPage() {
       setNumeroUc(p.numero_uc);
       setDistribuidora(p.distribuidora || 'Celesc');
       setTipoLigacao(p.tipo_ligacao ?? '');
+      setClassificacaoUc(p.classificacao_uc ?? '');
       setDisjuntorGeralA(p.disjuntor_geral_a != null ? String(p.disjuntor_geral_a) : '');
       setCep(formatarCep(p.cep));
       setLogradouro(p.logradouro);
@@ -292,8 +315,12 @@ export function ProjetoFormPage() {
       setUf(p.uf || 'SC');
       setLatitude(p.latitude != null ? Number(p.latitude) : null);
       setLongitude(p.longitude != null ? Number(p.longitude) : null);
+      setDemarcacoes(Array.isArray(p.demarcacoes) ? p.demarcacoes : []);
       setTipoInstalacao(p.tipo_instalacao ?? '');
       setTipoTelhado(p.tipo_telhado ?? '');
+      setSituacaoAmbiental(p.situacao_ambiental ?? '');
+      setObservacoesAmbiental(p.observacoes_ambiental ?? '');
+      setBeneficiarias(Array.isArray(p.beneficiarias) ? p.beneficiarias : []);
       setObservacoes(p.observacoes ?? '');
       setItens(itensCarregados);
     },
@@ -331,6 +358,7 @@ export function ProjetoFormPage() {
           numero_uc: p.numero_uc,
           distribuidora: p.distribuidora || 'Celesc',
           tipo_ligacao: p.tipo_ligacao,
+          classificacao_uc: p.classificacao_uc ?? null,
           disjuntor_geral_a: p.disjuntor_geral_a,
           cep: p.cep,
           logradouro: p.logradouro,
@@ -341,8 +369,12 @@ export function ProjetoFormPage() {
           uf: p.uf || 'SC',
           latitude: p.latitude != null ? Number(p.latitude) : null,
           longitude: p.longitude != null ? Number(p.longitude) : null,
+          demarcacoes: Array.isArray(p.demarcacoes) ? p.demarcacoes : [],
           tipo_instalacao: p.tipo_instalacao,
           tipo_telhado: p.tipo_telhado,
+          situacao_ambiental: p.situacao_ambiental ?? null,
+          observacoes_ambiental: p.observacoes_ambiental ?? null,
+          beneficiarias: Array.isArray(p.beneficiarias) ? p.beneficiarias : [],
           observacoes: p.observacoes,
         };
         const itensServidor: ItemProjetoInput[] = detalhe.itens.map((i) => ({
@@ -875,6 +907,7 @@ export function ProjetoFormPage() {
         numero_uc: p.numero_uc,
         distribuidora: p.distribuidora || 'Celesc',
         tipo_ligacao: p.tipo_ligacao,
+        classificacao_uc: p.classificacao_uc ?? null,
         disjuntor_geral_a: p.disjuntor_geral_a,
         cep: p.cep,
         logradouro: p.logradouro,
@@ -885,8 +918,12 @@ export function ProjetoFormPage() {
         uf: p.uf || 'SC',
         latitude: p.latitude != null ? Number(p.latitude) : null,
         longitude: p.longitude != null ? Number(p.longitude) : null,
+        demarcacoes: Array.isArray(p.demarcacoes) ? p.demarcacoes : [],
         tipo_instalacao: p.tipo_instalacao,
         tipo_telhado: p.tipo_telhado,
+        situacao_ambiental: p.situacao_ambiental ?? null,
+        observacoes_ambiental: p.observacoes_ambiental ?? null,
+        beneficiarias: Array.isArray(p.beneficiarias) ? p.beneficiarias : [],
         observacoes: p.observacoes,
       },
       detalhe.itens.map((i) => ({
@@ -1123,6 +1160,12 @@ export function ProjetoFormPage() {
                 {projetoAtual ? `Projeto ${projetoAtual.codigo}` : 'Novo projeto'}
               </h1>
               {projetoAtual && <SeloStatus status={projetoAtual.status} />}
+              {projetoAtual?.editado_apos_envio && (
+                <SeloDestaque
+                  texto={`Editado após o envio (v${projetoAtual.versao ?? 1})`}
+                  variante="novo"
+                />
+              )}
             </div>
             <div className="pt-0.5">{renderIndicadorStatus()}</div>
           </div>
@@ -1262,31 +1305,29 @@ export function ProjetoFormPage() {
 
             <CampoInput
               id="email"
-              label="E-mail"
-              obrigatorio
+              label="E-mail (opcional)"
               erro={errosPorCampo.get('email')}
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="cliente@email.com"
+              placeholder="cliente@email.com (opcional)"
             />
 
             <CampoInput
               id="telefone"
-              label="Telefone / WhatsApp"
-              obrigatorio
+              label="Telefone / WhatsApp (opcional)"
               erro={errosPorCampo.get('telefone')}
               inputMode="numeric"
               value={telefone}
               onChange={(e) => setTelefone(formatarTelefone(e.target.value))}
-              placeholder="(49) 99999-0000"
+              placeholder="(49) 99999-0000 (opcional)"
             />
           </div>
         </Bloco>
 
         {/* 2. Unidade consumidora e padrão */}
         <Bloco id="secao-uc" titulo="2. Unidade consumidora e padrão">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
             <CampoInput
               id="numero_uc"
               label="Nº da UC"
@@ -1318,6 +1359,20 @@ export function ProjetoFormPage() {
               <option value="monofasico">Monofásico</option>
               <option value="bifasico">Bifásico</option>
               <option value="trifasico">Trifásico</option>
+            </CampoSelect>
+
+            <CampoSelect
+              id="classificacao_uc"
+              label="Classificação da UC (opcional)"
+              value={classificacaoUc}
+              onChange={(e) => setClassificacaoUc(e.target.value as ClassificacaoUc | '')}
+            >
+              <option value="">Não informada</option>
+              {(Object.keys(LABEL_CLASSIFICACAO_UC) as ClassificacaoUc[]).map((cl) => (
+                <option key={cl} value={cl}>
+                  {LABEL_CLASSIFICACAO_UC[cl]}
+                </option>
+              ))}
             </CampoSelect>
 
             <CampoInput
@@ -1432,55 +1487,222 @@ export function ProjetoFormPage() {
               latitude={latitude}
               longitude={longitude}
               enderecoParaBusca={enderecoParaBusca}
+              demarcacoes={demarcacoes}
               onChange={({ latitude: lat, longitude: lng }) => {
                 setLatitude(lat);
                 setLongitude(lng);
               }}
+              onChangeDemarcacoes={setDemarcacoes}
             />
           </div>
         </Bloco>
 
-        {/* 4. Instalação */}
+        {/* 4. Instalação e documentação ambiental (solo) */}
         <Bloco id="secao-instalacao" titulo="4. Instalação">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <CampoSelect
-              id="tipo_instalacao"
-              label="Tipo de instalação"
-              obrigatorio
-              erro={errosPorCampo.get('tipo_instalacao')}
-              value={tipoInstalacao}
-              onChange={(e) => {
-                const val = e.target.value as TipoInstalacao | '';
-                setTipoInstalacao(val);
-                if (val !== 'telhado') setTipoTelhado('');
-              }}
-            >
-              <option value="">Selecione...</option>
-              <option value="telhado">Telhado</option>
-              <option value="solo">Solo</option>
-              <option value="laje">Laje</option>
-              <option value="carport">Carport</option>
-              <option value="outro">Outro</option>
-            </CampoSelect>
-
-            {tipoInstalacao === 'telhado' && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <CampoSelect
-                id="tipo_telhado"
-                label="Tipo de telhado"
+                id="tipo_instalacao"
+                label="Tipo de instalação"
                 obrigatorio
-                erro={errosPorCampo.get('tipo_telhado')}
-                value={tipoTelhado}
-                onChange={(e) => setTipoTelhado(e.target.value as TipoTelhado | '')}
+                erro={errosPorCampo.get('tipo_instalacao')}
+                value={tipoInstalacao}
+                onChange={(e) => {
+                  const val = e.target.value as TipoInstalacao | '';
+                  setTipoInstalacao(val);
+                  if (val !== 'telhado') setTipoTelhado('');
+                }}
               >
                 <option value="">Selecione...</option>
-                <option value="ceramico">Cerâmico</option>
-                <option value="fibrocimento">Fibrocimento</option>
-                <option value="metalico">Metálico</option>
-                <option value="outro">Outro</option>
+                <option value="telhado">Telhado</option>
+                <option value="solo">Solo</option>
+                <option value="carport">Carport</option>
+                <option value="outro">Outros</option>
+                {tipoInstalacao === 'laje' && <option value="laje">Laje</option>}
               </CampoSelect>
+
+              {tipoInstalacao === 'telhado' && (
+                <CampoSelect
+                  id="tipo_telhado"
+                  label="Tipo de telhado"
+                  obrigatorio
+                  erro={errosPorCampo.get('tipo_telhado')}
+                  value={tipoTelhado}
+                  onChange={(e) => setTipoTelhado(e.target.value as TipoTelhado | '')}
+                >
+                  <option value="">Selecione...</option>
+                  <option value="ceramico">Cerâmico</option>
+                  <option value="fibrocimento">Fibrocimento</option>
+                  <option value="metalico">Metálico</option>
+                  <option value="outro">Outro</option>
+                </CampoSelect>
+              )}
+            </div>
+
+            {tipoInstalacao === 'solo' && (
+              <div className="space-y-4 rounded-[12px] border border-sol bg-sol-claro/40 p-4">
+                <div>
+                  <h3 className="text-sm font-bold text-azul">
+                    Documentação ambiental (instalação em solo)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-texto/75">
+                    Os documentos abaixo são opcionais no cadastro inicial e podem ser anexados
+                    posteriormente. A necessidade efetiva será avaliada pelo engenheiro conforme a
+                    legislação aplicável.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <CampoSelect
+                    id="situacao_ambiental"
+                    label="Situação da documentação ambiental"
+                    value={situacaoAmbiental}
+                    onChange={(e) =>
+                      setSituacaoAmbiental(e.target.value as SituacaoAmbiental | '')
+                    }
+                  >
+                    <option value="">Selecione (opcional)...</option>
+                    {(Object.keys(LABEL_SITUACAO_AMBIENTAL) as SituacaoAmbiental[]).map((sit) => (
+                      <option key={sit} value={sit}>
+                        {LABEL_SITUACAO_AMBIENTAL[sit]}
+                      </option>
+                    ))}
+                  </CampoSelect>
+
+                  <div className="flex flex-wrap items-end gap-2">
+                    <label
+                      htmlFor="upload-certidao-ambiental"
+                      className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-[12px] border border-azul bg-white px-3.5 text-xs font-semibold text-azul hover:bg-nevoa"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      Anexar certidão ambiental
+                    </label>
+                    <input
+                      id="upload-certidao-ambiental"
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,application/pdf,image/*"
+                      className="sr-only"
+                      disabled={enviandoAnexo}
+                      onChange={(e) => {
+                        const prev = categoriaUpload;
+                        setCategoriaUpload('certidao_ambiental');
+                        void (async () => {
+                          if (!e.target.files?.length) return;
+                          const arquivos = Array.from(e.target.files);
+                          if (online && projetoIdRef.current && !projetoJaEnviado) {
+                            setEnviandoAnexo(true);
+                            try {
+                              for (const f of arquivos) {
+                                await adicionarAnexoProjeto(
+                                  projetoIdRef.current,
+                                  'certidao_ambiental',
+                                  f,
+                                  'admin',
+                                );
+                              }
+                              await queryClient.invalidateQueries({
+                                queryKey: queryKeys.projetos.detalhe(projetoIdRef.current),
+                              });
+                              toast.success('Certidão ambiental anexada.');
+                            } catch (err) {
+                              toast.error(
+                                err instanceof Error ? err.message : 'Erro ao enviar certidão.',
+                              );
+                            } finally {
+                              setEnviandoAnexo(false);
+                            }
+                          } else {
+                            for (const f of arquivos) {
+                              const salvo = await enfileirarAnexoOffline(
+                                chaveLocalRef.current,
+                                'certidao_ambiental',
+                                f,
+                              );
+                              setAnexosOffline((curr) => [...curr, salvo]);
+                            }
+                            toast.success('Certidão ambiental salva na fila local.');
+                          }
+                          setCategoriaUpload(prev);
+                        })();
+                        e.target.value = '';
+                      }}
+                    />
+
+                    <label
+                      htmlFor="upload-licenca-ambiental"
+                      className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-[12px] border border-azul bg-white px-3.5 text-xs font-semibold text-azul hover:bg-nevoa"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      Anexar licença / dispensa
+                    </label>
+                    <input
+                      id="upload-licenca-ambiental"
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,application/pdf,image/*"
+                      className="sr-only"
+                      disabled={enviandoAnexo}
+                      onChange={(e) => {
+                        void (async () => {
+                          if (!e.target.files?.length) return;
+                          const arquivos = Array.from(e.target.files);
+                          if (online && projetoIdRef.current && !projetoJaEnviado) {
+                            setEnviandoAnexo(true);
+                            try {
+                              for (const f of arquivos) {
+                                await adicionarAnexoProjeto(
+                                  projetoIdRef.current,
+                                  'licenca_ambiental',
+                                  f,
+                                  'admin',
+                                );
+                              }
+                              await queryClient.invalidateQueries({
+                                queryKey: queryKeys.projetos.detalhe(projetoIdRef.current),
+                              });
+                              toast.success('Licença / dispensa ambiental anexada.');
+                            } catch (err) {
+                              toast.error(
+                                err instanceof Error ? err.message : 'Erro ao enviar documento.',
+                              );
+                            } finally {
+                              setEnviandoAnexo(false);
+                            }
+                          } else {
+                            for (const f of arquivos) {
+                              const salvo = await enfileirarAnexoOffline(
+                                chaveLocalRef.current,
+                                'licenca_ambiental',
+                                f,
+                              );
+                              setAnexosOffline((curr) => [...curr, salvo]);
+                            }
+                            toast.success('Documento ambiental salvo na fila local.');
+                          }
+                        })();
+                        e.target.value = '';
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <CampoTextarea
+                  id="observacoes_ambiental"
+                  label="Observações sobre documentação ambiental"
+                  value={observacoesAmbiental}
+                  onChange={(e) => setObservacoesAmbiental(e.target.value)}
+                  placeholder="Informe protocolo em andamento, área de supressão, proximidade de APP, etc. (opcional)"
+                />
+              </div>
             )}
           </div>
         </Bloco>
+
+        {/* Seção opcional recolhível: Distribuição de créditos de energia */}
+        <SecaoCreditosEnergia
+          beneficiarias={beneficiarias}
+          onChange={setBeneficiarias}
+          erro={errosPorCampo.get('secao-creditos')}
+        />
 
         {/* 5. Equipamentos */}
         <Bloco
@@ -1924,6 +2146,38 @@ export function ProjetoFormPage() {
                       </li>
                     ))}
                   </ol>
+                )}
+
+                {detalhe.revisoes && detalhe.revisoes.length > 0 && (
+                  <div className="mt-5">
+                    <h3 className="text-xs font-bold tracking-wide text-azul uppercase">
+                      Auditoria de edições pós-envio ({detalhe.revisoes.length})
+                    </h3>
+                    <ol className="mt-2.5 space-y-2.5">
+                      {detalhe.revisoes.map((rev) => (
+                        <li
+                          key={rev.id}
+                          className="rounded-[12px] border border-linha bg-white px-3.5 py-2.5 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-azul">
+                              Versão v{rev.versao} · {rev.autor_nome}
+                            </span>
+                            <span className="text-texto/60">{formatarDataHora(rev.created_at)}</span>
+                          </div>
+                          <ul className="mt-2 space-y-1">
+                            {rev.campos_alterados.map((c) => (
+                              <li key={`${rev.id}-${c.campo}`} className="text-texto">
+                                <strong>{c.rotulo}:</strong>{' '}
+                                <span className="text-texto/60 line-through">{c.antes}</span> →{' '}
+                                <span className="font-medium text-azul">{c.depois}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
                 )}
               </div>
             </div>

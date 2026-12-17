@@ -4,12 +4,14 @@ import {
   formatarCoordenada,
   formatarData,
   formatarTelefone,
+  LABEL_CLASSIFICACAO_UC,
   LABEL_TIPO_INSTALACAO,
   LABEL_TIPO_LIGACAO,
   LABEL_TIPO_TELHADO,
   limparDigitos,
 } from '@/domain/formatadores';
 import type { Projeto } from '@/domain/types';
+import { converterLatLngParaUtm, formatarMetrosUtm } from '@/domain/utm';
 
 export interface CampoFichaConfig {
   chave: string;
@@ -45,12 +47,14 @@ export const CAMPOS_CLIENTE: CampoFichaConfig[] = [
     chave: 'email',
     rotulo: () => 'E-mail',
     valor: (p) => p.email,
+    visivel: (p) => Boolean(p.email?.trim()),
   },
   {
     chave: 'telefone',
     rotulo: () => 'Telefone',
     valor: (p) => formatarTelefone(p.telefone),
     valorSomenteNumeros: (p) => limparDigitos(p.telefone),
+    visivel: (p) => Boolean(p.telefone?.trim()),
   },
 ];
 
@@ -70,6 +74,12 @@ export const CAMPOS_UC: CampoFichaConfig[] = [
     chave: 'tipo_ligacao',
     rotulo: () => 'Tipo de ligação',
     valor: (p) => (p.tipo_ligacao ? LABEL_TIPO_LIGACAO[p.tipo_ligacao] : ''),
+  },
+  {
+    chave: 'classificacao_uc',
+    rotulo: () => 'Classificação da UC',
+    valor: (p) => (p.classificacao_uc ? LABEL_CLASSIFICACAO_UC[p.classificacao_uc] : ''),
+    visivel: (p) => Boolean(p.classificacao_uc),
   },
   {
     chave: 'disjuntor_geral_a',
@@ -119,6 +129,11 @@ export const CAMPOS_ENDERECO: CampoFichaConfig[] = [
   },
 ];
 
+function obterUtmSeguro(p: Projeto) {
+  if (p.latitude == null || p.longitude == null) return null;
+  return converterLatLngParaUtm(Number(p.latitude), Number(p.longitude));
+}
+
 export const CAMPOS_LOCALIZACAO: CampoFichaConfig[] = [
   {
     chave: 'latitude',
@@ -129,6 +144,53 @@ export const CAMPOS_LOCALIZACAO: CampoFichaConfig[] = [
     chave: 'longitude',
     rotulo: () => 'Longitude',
     valor: (p) => (p.longitude != null ? formatarCoordenada(Number(p.longitude)) : ''),
+  },
+  {
+    chave: 'utm_x',
+    rotulo: () => 'UTM X (Easting)',
+    valor: (p) => {
+      const utm = obterUtmSeguro(p);
+      return utm ? `${formatarMetrosUtm(utm.easting)} m` : '';
+    },
+    valorSomenteNumeros: (p) => {
+      const utm = obterUtmSeguro(p);
+      return utm ? utm.easting.toFixed(2) : '';
+    },
+    visivel: (p) => p.latitude != null && p.longitude != null,
+  },
+  {
+    chave: 'utm_y',
+    rotulo: () => 'UTM Y (Northing)',
+    valor: (p) => {
+      const utm = obterUtmSeguro(p);
+      return utm ? `${formatarMetrosUtm(utm.northing)} m` : '';
+    },
+    valorSomenteNumeros: (p) => {
+      const utm = obterUtmSeguro(p);
+      return utm ? utm.northing.toFixed(2) : '';
+    },
+    visivel: (p) => p.latitude != null && p.longitude != null,
+  },
+  {
+    chave: 'utm_fuso',
+    rotulo: () => 'Fuso UTM',
+    valor: (p) => {
+      const utm = obterUtmSeguro(p);
+      return utm ? `Fuso ${utm.fuso} (${utm.zonaCompleta})` : '';
+    },
+    visivel: (p) => p.latitude != null && p.longitude != null,
+  },
+  {
+    chave: 'utm_hemisferio',
+    rotulo: () => 'Hemisfério',
+    valor: (p) => obterUtmSeguro(p)?.hemisferio ?? '',
+    visivel: (p) => p.latitude != null && p.longitude != null,
+  },
+  {
+    chave: 'utm_datum',
+    rotulo: () => 'Sistema de referência geodésico',
+    valor: (p) => obterUtmSeguro(p)?.datum ?? '',
+    visivel: (p) => p.latitude != null && p.longitude != null,
   },
 ];
 

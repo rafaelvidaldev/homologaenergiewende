@@ -1,5 +1,7 @@
 import type {
   CategoriaAnexo,
+  ClassificacaoUc,
+  SituacaoAmbiental,
   StatusHomologacao,
   TipoInstalacao,
   TipoInversor,
@@ -120,12 +122,30 @@ export const LABEL_STATUS_HOMOLOGACAO: Record<StatusHomologacao, string> = {
   cancelado: 'Cancelado',
 };
 
+export const LABEL_CLASSIFICACAO_UC: Record<ClassificacaoUc, string> = {
+  residencial: 'Residencial',
+  comercial: 'Comercial',
+  industrial: 'Industrial',
+  rural: 'Rural',
+  outros: 'Outros',
+};
+
+export const LABEL_SITUACAO_AMBIENTAL: Record<SituacaoAmbiental, string> = {
+  nao_avaliado: 'Ainda não avaliado',
+  possui_licenca: 'Possui licença ambiental',
+  dispensa_licenciamento: 'Possui declaração de dispensa',
+  em_andamento: 'Licenciamento em andamento',
+  pendente_analise: 'Pendente de análise pela engenharia',
+};
+
 export const LABEL_CATEGORIA_ANEXO: Record<CategoriaAnexo, string> = {
   fatura: 'Fatura de energia',
   documento_cliente: 'Documento do cliente',
   foto_padrao: 'Foto do padrão',
   foto_local: 'Foto do local',
   procuracao: 'Procuração',
+  certidao_ambiental: 'Certidão ambiental',
+  licenca_ambiental: 'Licença / Dispensa ambiental',
   outro_admin: 'Outro (EnergieWende)',
   art: 'ART',
   diagrama_unifilar: 'Diagrama unifilar',

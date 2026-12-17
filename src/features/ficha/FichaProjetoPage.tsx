@@ -2,17 +2,23 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  AlertTriangle,
   ArrowLeft,
+  Check,
   Copy,
   Download,
   ExternalLink,
   FileText,
+  Pencil,
   Printer,
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { formatarDocumento } from '@/domain/documento';
 import {
+  gerarBlocoAmbiental,
   gerarBlocoCliente,
+  gerarBlocoCreditos,
   gerarBlocoEndereco,
   gerarBlocoEquipamentos,
   gerarBlocoInstalacao,
@@ -28,10 +34,12 @@ import {
   formatarNumero,
   formatarNumeroFlexivel,
   LABEL_CATEGORIA_ANEXO,
+  LABEL_SITUACAO_AMBIENTAL,
   LABEL_STATUS_HOMOLOGACAO,
   LABEL_TIPO_INVERSOR,
   LABEL_TIPO_LIGACAO,
 } from '@/domain/formatadores';
+import { converterLatLngParaUtm, formatarUtmCompleto } from '@/domain/utm';
 import { calcularPotencias } from '@/domain/potencias';
 import {
   CATEGORIAS_ANEXO_ENGENHARIA,
@@ -45,6 +53,7 @@ import { obterUrlAssinada } from '@/services/anexos';
 import {
   adicionarAnexoProjeto,
   atualizarHomologacao,
+  confirmarRevisoesEngenheiro,
   marcarVisto,
   obterProjetoDetalhe,
 } from '@/services/projetos';
@@ -54,7 +63,7 @@ import { Botao } from '@/components/ui/Botao';
 import { CampoInput, CampoSelect, CampoTextarea } from '@/components/ui/Campo';
 import { EstadoVazio, SkeletonBloco } from '@/components/ui/EstadoVazio';
 import { LayoutEngenheiro } from '@/components/ui/Layout';
-import { SeloStatus } from '@/components/ui/Selo';
+import { SeloDestaque, SeloStatus } from '@/components/ui/Selo';
 import { useAuth } from '@/features/auth/AuthContext';
 import type { ProgressoZip } from './baixarTudo';
 import { CampoCopiavel, CelulaCopiavel } from './CampoCopiavel';
@@ -122,8 +131,10 @@ export function FichaProjetoPage() {
   const [categoriaEng, setCategoriaEng] = useState<CategoriaAnexoEngenharia>('art');
   const [enviandoAnexo, setEnviandoAnexo] = useState(false);
 
-  // Progresso do .zip
+  // Progresso do .zip e feedback de cópia rápida
   const [progressoZip, setProgressoZip] = useState<ProgressoZip | null>(null);
+  const [copiadoLoc, setCopiadoLoc] = useState<string | null>(null);
+  const [confirmandoRevisao, setConfirmandoRevisao] = useState(false);
 
   useEffect(() => {
     if (!id || !detalhe) return;
@@ -258,13 +269,44 @@ export function FichaProjetoPage() {
     );
   }
 
-  const { projeto, itens, anexos, historico } = detalhe;
+  const { projeto, itens, anexos, historico, revisoes = [] } = detalhe;
+  const revisoesNaoVistas = revisoes.filter((r) => !r.visto_engenheiro);
   const anexosAdmin = anexos.filter((a) => a.enviado_por_papel === 'admin');
   const anexosEngenharia = anexos.filter((a) => a.enviado_por_papel === 'engenheiro');
 
   const latStr = projeto.latitude != null ? formatarCoordenada(Number(projeto.latitude)) : null;
   const lngStr = projeto.longitude != null ? formatarCoordenada(Number(projeto.longitude)) : null;
   const latLngJunto = latStr && lngStr ? `${latStr}, ${lngStr}` : null;
+  const linkGoogleMaps = latStr && lngStr ? `https://maps.google.com/?q=${latStr},${lngStr}` : null;
+  const utmLocal =
+    projeto.latitude != null && projeto.longitude != null
+      ? converterLatLngParaUtm(Number(projeto.latitude), Number(projeto.longitude))
+      : null;
+
+  async function copiarLocalizacaoRapida(chave: string, texto: string) {
+    try {
+      await navigator.clipboard.writeText(texto);
+      setCopiadoLoc(chave);
+      toast.success('Copiado');
+      window.setTimeout(() => setCopiadoLoc(null), 1500);
+    } catch {
+      toast.error('Não foi possível copiar.');
+    }
+  }
+
+  async function handleConfirmarRevisoes() {
+    if (!id) return;
+    setConfirmandoRevisao(true);
+    try {
+      await confirmarRevisoesEngenheiro(id);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.detalhe(id) });
+      toast.success('Alterações marcadas como revisadas.');
+    } catch {
+      toast.error('Não foi possível confirmar revisão.');
+    } finally {
+      setConfirmandoRevisao(false);
+    }
+  }
 
   function renderTabelaEquipamentos(tipo: TipoEquipamento, titulo: string) {
     const lista = itens.filter((i: ProjetoItem) => i.snapshot.tipo === tipo);
@@ -393,6 +435,12 @@ export function FichaProjetoPage() {
               <span className="font-mono text-sm font-bold text-azul">{projeto.codigo}</span>
               <h1 className="text-2xl font-bold text-texto">{projeto.nome}</h1>
               <SeloStatus status={projeto.status} />
+              {projeto.editado_apos_envio && (
+                <SeloDestaque
+                  texto={`Editado após o envio (v${projeto.versao ?? 1})`}
+                  variante="novo"
+                />
+              )}
             </div>
             <p className="text-sm text-texto/75">
               {projeto.cidade}/{projeto.uf}
@@ -401,6 +449,14 @@ export function FichaProjetoPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {sessao?.perfil.papel === 'admin' && (
+              <Link to={`/admin/projetos/${projeto.id}`}>
+                <Botao variante="secundario">
+                  <Pencil className="h-4 w-4" />
+                  Editar projeto
+                </Botao>
+              </Link>
+            )}
             <Botao onClick={() => void handleCopiarTudo()}>
               <Copy className="h-4 w-4" />
               Copiar tudo
@@ -435,6 +491,62 @@ export function FichaProjetoPage() {
                   width: `${Math.round((progressoZip.atual / Math.max(1, progressoZip.total)) * 100)}%`,
                 }}
               />
+            </div>
+          </div>
+        )}
+
+        {/* Notificação de alterações pós-envio para o engenheiro */}
+        {revisoesNaoVistas.length > 0 && (
+          <div
+            role="alert"
+            className="no-print space-y-3 rounded-[16px] border border-sol bg-sol-claro p-5"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-texto" />
+                <div>
+                  <h2 className="text-sm font-bold text-texto">
+                    Este projeto foi editado após o envio ({revisoesNaoVistas.length}{' '}
+                    {revisoesNaoVistas.length === 1 ? 'revisão nova' : 'revisões novas'})
+                  </h2>
+                  <p className="mt-0.5 text-xs text-texto/80">
+                    Confira abaixo exatamente o que foi modificado antes de prosseguir com a
+                    análise ou protocolo na Celesc.
+                  </p>
+                </div>
+              </div>
+              <Botao
+                tamanho="sm"
+                carregando={confirmandoRevisao}
+                onClick={() => void handleConfirmarRevisoes()}
+              >
+                Marcar alterações como revisadas
+              </Botao>
+            </div>
+
+            <div className="space-y-2">
+              {revisoesNaoVistas.map((rev) => (
+                <div
+                  key={rev.id}
+                  className="rounded-[12px] border border-linha bg-white p-3.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <strong className="text-azul">
+                      Versão v{rev.versao} · Alterado por {rev.autor_nome}
+                    </strong>
+                    <span className="text-texto/60">{formatarDataHora(rev.created_at)}</span>
+                  </div>
+                  <ul className="mt-2 space-y-1">
+                    {rev.campos_alterados.map((c) => (
+                      <li key={`${rev.id}-${c.campo}`} className="text-texto">
+                        <strong>{c.rotulo}:</strong>{' '}
+                        <span className="text-texto/60 line-through">{c.antes}</span> →{' '}
+                        <span className="font-semibold text-azul">{c.depois}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
             </div>
           </div>
         )}
@@ -498,30 +610,60 @@ export function FichaProjetoPage() {
             acao={<BotaoCopiarBloco texto={gerarBlocoLocalizacao(projeto)} />}
           >
             <div>
-              {CAMPOS_LOCALIZACAO.map((campo) => (
+              {CAMPOS_LOCALIZACAO.filter((c) => !c.visivel || c.visivel(projeto)).map((campo) => (
                 <CampoCopiavel
                   key={campo.chave}
                   rotulo={campo.rotulo(projeto)}
                   valor={campo.valor(projeto)}
+                  valorSomenteNumeros={campo.valorSomenteNumeros?.(projeto)}
                 />
               ))}
 
-              {latLngJunto && (
+              {latLngJunto && linkGoogleMaps && utmLocal && (
                 <div className="no-print mt-3 flex flex-wrap gap-2">
                   <Botao
                     variante="secundario"
                     tamanho="sm"
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(latLngJunto);
-                      toast.success('Copiado');
-                    }}
+                    onClick={() => void copiarLocalizacaoRapida('maps', linkGoogleMaps)}
                   >
-                    <Copy className="h-3.5 w-3.5" />
+                    {copiadoLoc === 'maps' ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    Copiar link Google Maps
+                  </Botao>
+
+                  <Botao
+                    variante="secundario"
+                    tamanho="sm"
+                    onClick={() => void copiarLocalizacaoRapida('latlng', latLngJunto)}
+                  >
+                    {copiadoLoc === 'latlng' ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
                     Copiar lat, long
                   </Botao>
 
+                  <Botao
+                    variante="secundario"
+                    tamanho="sm"
+                    onClick={() =>
+                      void copiarLocalizacaoRapida('utm', formatarUtmCompleto(utmLocal))
+                    }
+                  >
+                    {copiadoLoc === 'utm' ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    Copiar UTM
+                  </Botao>
+
                   <a
-                    href={`https://maps.google.com/?q=${latStr},${lngStr}`}
+                    href={linkGoogleMaps}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-[12px] border border-azul px-3 py-1.5 text-xs font-semibold text-azul hover:bg-nevoa"
@@ -536,27 +678,112 @@ export function FichaProjetoPage() {
                 <MiniMapaSatelite
                   latitude={Number(projeto.latitude)}
                   longitude={Number(projeto.longitude)}
+                  demarcacoes={projeto.demarcacoes ?? []}
                 />
               )}
             </div>
           </Bloco>
 
-          {/* 5. Instalação */}
+          {/* 5. Instalação e documentação ambiental */}
           <Bloco
             titulo="5. Instalação"
             acao={<BotaoCopiarBloco texto={gerarBlocoInstalacao(projeto)} />}
             className="lg:col-span-2"
           >
-            <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
-              {CAMPOS_INSTALACAO.filter((c) => !c.visivel || c.visivel(projeto)).map((campo) => (
-                <CampoCopiavel
-                  key={campo.chave}
-                  rotulo={campo.rotulo(projeto)}
-                  valor={campo.valor(projeto)}
-                />
-              ))}
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">
+                {CAMPOS_INSTALACAO.filter((c) => !c.visivel || c.visivel(projeto)).map((campo) => (
+                  <CampoCopiavel
+                    key={campo.chave}
+                    rotulo={campo.rotulo(projeto)}
+                    valor={campo.valor(projeto)}
+                  />
+                ))}
+              </div>
+
+              {projeto.tipo_instalacao === 'solo' && (
+                <div className="rounded-[12px] border border-sol bg-sol-claro/45 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-bold tracking-wide text-azul uppercase">
+                      Documentação ambiental — Instalação em solo
+                    </h3>
+                    <BotaoCopiarBloco texto={gerarBlocoAmbiental(projeto)} />
+                  </div>
+                  <p className="mt-1 text-xs text-texto/80">
+                    Instalação em solo: avaliar necessidade de licenciamento ambiental ou declaração
+                    de dispensa conforme características do projeto e legislação aplicável.
+                  </p>
+                  <div className="mt-3 space-y-1 text-sm">
+                    <p>
+                      <strong>Situação:</strong>{' '}
+                      {projeto.situacao_ambiental
+                        ? LABEL_SITUACAO_AMBIENTAL[projeto.situacao_ambiental]
+                        : 'Ainda não avaliada'}
+                    </p>
+                    {projeto.observacoes_ambiental && (
+                      <p className="whitespace-pre-line text-xs text-texto">
+                        <strong>Observações:</strong> {projeto.observacoes_ambiental}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </Bloco>
+
+          {/* Distribuição de créditos de energia (exibida apenas quando cadastrada) */}
+          {projeto.beneficiarias && projeto.beneficiarias.length > 0 && (
+            <Bloco
+              titulo={`Distribuição de créditos de energia (${projeto.beneficiarias.length})`}
+              acao={<BotaoCopiarBloco texto={gerarBlocoCreditos(projeto)} />}
+              className="lg:col-span-2"
+            >
+              <div className="overflow-x-auto rounded-[12px] border border-linha">
+                <table className="w-full border-collapse text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-linha bg-nevoa text-xs font-semibold text-azul">
+                      <th className="px-3 py-2">UC</th>
+                      <th className="px-3 py-2">Titular</th>
+                      <th className="px-3 py-2">CPF / CNPJ</th>
+                      <th className="px-3 py-2">Distribuidora</th>
+                      <th className="px-3 py-2">Percentual</th>
+                      <th className="px-3 py-2">Endereço / Obs.</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-linha/70 bg-white">
+                    {projeto.beneficiarias.map((b) => (
+                      <tr key={b.id}>
+                        <td className="px-2 py-1.5">
+                          <CelulaCopiavel valor={b.numero_uc} mono />
+                        </td>
+                        <td className="px-2 py-1.5">
+                          <CelulaCopiavel valor={b.titular} />
+                        </td>
+                        <td className="px-2 py-1.5">
+                          <CelulaCopiavel
+                            valor={b.documento ? formatarDocumento(b.documento) : ''}
+                            mono
+                          />
+                        </td>
+                        <td className="px-2 py-1.5">
+                          <CelulaCopiavel valor={b.distribuidora} />
+                        </td>
+                        <td className="px-2 py-1.5">
+                          <CelulaCopiavel
+                            valor={`${formatarNumeroFlexivel(Number(b.percentual) || 0)}%`}
+                            mono
+                          />
+                        </td>
+                        <td className="px-2 py-1.5 text-xs text-texto/80">
+                          {[b.endereco, b.observacoes].filter((v) => v?.trim()).join(' · ') || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Bloco>
+          )}
 
           {/* 6. Equipamentos */}
           <Bloco

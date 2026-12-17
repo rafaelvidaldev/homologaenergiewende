@@ -28,8 +28,10 @@ async function main() {
     throw new Error('DATABASE_URL_UNPOOLED / DATABASE_URL não encontrada no .env.local');
   }
 
-  const schemaPath = path.resolve(process.cwd(), 'db/schema.sql');
-  const sql = fs.readFileSync(schemaPath, 'utf8');
+  const arquivos = [
+    'db/schema.sql',
+    'db/migration_0002_melhorias_engenharia.sql',
+  ];
 
   const client = new Client({
     connectionString: conn,
@@ -38,11 +40,16 @@ async function main() {
 
   await client.connect();
   try {
-    await client.query(sql);
+    for (const arq of arquivos) {
+      const fullPath = path.resolve(process.cwd(), arq);
+      const sql = fs.readFileSync(fullPath, 'utf8');
+      await client.query(sql);
+      console.log(`[OK] Aplicado: ${arq}`);
+    }
+
     const { rows } = await client.query<{ tablename: string }>(
       `select tablename from pg_tables where schemaname = 'public' order by tablename`,
     );
-    console.log('Schema aplicado com sucesso no Neon Postgres.');
     console.log('Tabelas em public:', rows.map((r) => r.tablename).join(', '));
   } finally {
     await client.end();

@@ -1,16 +1,21 @@
+import type { DemarcacaoMapa } from '@/domain/geometria';
 import type {
   CategoriaAnexo,
+  ClassificacaoUc,
   EquipamentoSnapshot,
   Papel,
   Projeto,
   ProjetoAnexo,
   ProjetoHistorico,
   ProjetoItem,
+  ProjetoRevisao,
+  SituacaoAmbiental,
   StatusHomologacao,
   TipoInstalacao,
   TipoLigacao,
   TipoPessoa,
   TipoTelhado,
+  UnidadeBeneficiaria,
 } from '@/domain/types';
 import { apiRequest } from '@/lib/api';
 import { obterEnv } from '@/lib/env';
@@ -26,6 +31,7 @@ export interface ProjetoDetalheCompleto {
   itens: ProjetoItem[];
   anexos: ProjetoAnexo[];
   historico: ProjetoHistorico[];
+  revisoes?: ProjetoRevisao[];
 }
 
 export interface ProjetoSalvarPayload {
@@ -38,6 +44,7 @@ export interface ProjetoSalvarPayload {
   numero_uc: string;
   distribuidora: string;
   tipo_ligacao: TipoLigacao | null;
+  classificacao_uc: ClassificacaoUc | null;
   disjuntor_geral_a: number | null;
   cep: string;
   logradouro: string;
@@ -48,8 +55,12 @@ export interface ProjetoSalvarPayload {
   uf: string;
   latitude: number | null;
   longitude: number | null;
+  demarcacoes: DemarcacaoMapa[];
   tipo_instalacao: TipoInstalacao | null;
   tipo_telhado: TipoTelhado | null;
+  situacao_ambiental: SituacaoAmbiental | null;
+  observacoes_ambiental: string | null;
+  beneficiarias: UnidadeBeneficiaria[];
   observacoes: string | null;
 }
 
@@ -196,6 +207,13 @@ export async function marcarVisto(projetoId: string): Promise<void> {
   await apiRequest(`/api/projetos?id=${encodeURIComponent(projetoId)}`, {
     method: 'PATCH',
     body: JSON.stringify({ action: 'marcar_visto' }),
+  });
+}
+
+export async function confirmarRevisoesEngenheiro(projetoId: string): Promise<void> {
+  await apiRequest(`/api/projetos?id=${encodeURIComponent(projetoId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ action: 'confirmar_revisoes_engenheiro' }),
   });
 }
 

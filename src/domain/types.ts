@@ -1,3 +1,5 @@
+import type { DemarcacaoMapa } from './geometria';
+
 export type Papel = 'admin' | 'engenheiro';
 
 export type StatusHomologacao =
@@ -15,6 +17,15 @@ export type TipoEquipamento = 'modulo' | 'inversor' | 'bateria';
 
 export type TipoLigacao = 'monofasico' | 'bifasico' | 'trifasico';
 
+export type ClassificacaoUc = 'residencial' | 'comercial' | 'industrial' | 'rural' | 'outros';
+
+export type SituacaoAmbiental =
+  | 'nao_avaliado'
+  | 'possui_licenca'
+  | 'dispensa_licenciamento'
+  | 'em_andamento'
+  | 'pendente_analise';
+
 export type TipoInversor = 'string' | 'hibrido' | 'microinversor';
 
 export type TipoPessoa = 'fisica' | 'juridica';
@@ -29,6 +40,8 @@ export type CategoriaAnexoAdmin =
   | 'foto_padrao'
   | 'foto_local'
   | 'procuracao'
+  | 'certidao_ambiental'
+  | 'licenca_ambiental'
   | 'outro_admin';
 
 export type CategoriaAnexoEngenharia =
@@ -46,6 +59,8 @@ export const CATEGORIAS_ANEXO_ADMIN: readonly CategoriaAnexoAdmin[] = [
   'foto_padrao',
   'foto_local',
   'procuracao',
+  'certidao_ambiental',
+  'licenca_ambiental',
   'outro_admin',
 ] as const;
 
@@ -56,6 +71,36 @@ export const CATEGORIAS_ANEXO_ENGENHARIA: readonly CategoriaAnexoEngenharia[] = 
   'parecer_acesso',
   'outro_engenharia',
 ] as const;
+
+export interface UnidadeBeneficiaria {
+  id: string;
+  numero_uc: string;
+  titular: string;
+  documento: string;
+  endereco: string;
+  distribuidora: string;
+  percentual: number;
+  observacoes: string;
+}
+
+export interface CampoAlteradoRevisao {
+  campo: string;
+  rotulo: string;
+  antes: string;
+  depois: string;
+}
+
+export interface ProjetoRevisao {
+  id: string;
+  projeto_id: string;
+  versao: number;
+  autor_nome: string;
+  autor_papel: Papel;
+  campos_alterados: CampoAlteradoRevisao[];
+  resumo: string | null;
+  visto_engenheiro: boolean;
+  created_at: string;
+}
 
 export interface EquipamentoSnapshot {
   tipo: TipoEquipamento;
@@ -126,6 +171,7 @@ export interface Projeto {
   numero_uc: string;
   distribuidora: string;
   tipo_ligacao: TipoLigacao | null;
+  classificacao_uc?: ClassificacaoUc | null;
   disjuntor_geral_a: number | null;
   // Endereço da instalação
   cep: string;
@@ -137,14 +183,23 @@ export interface Projeto {
   uf: string;
   latitude: number | null;
   longitude: number | null;
-  // Instalação
+  demarcacoes?: DemarcacaoMapa[];
+  // Instalação e documentação ambiental (solo)
   tipo_instalacao: TipoInstalacao | null;
   tipo_telhado: TipoTelhado | null;
+  situacao_ambiental?: SituacaoAmbiental | null;
+  observacoes_ambiental?: string | null;
+  beneficiarias?: UnidadeBeneficiaria[];
   observacoes: string | null;
   // Campos do engenheiro
   pendencia: string | null;
   protocolo_celesc: string | null;
   data_protocolo: string | null;
+  // Versionamento e rastreabilidade
+  versao?: number;
+  editado_apos_envio?: boolean;
+  editado_apos_envio_em?: string | null;
+  editado_por_nome?: string | null;
   // Controle
   enviado_em: string | null;
   visto_engenheiro_em: string | null;

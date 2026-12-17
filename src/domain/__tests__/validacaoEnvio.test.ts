@@ -91,6 +91,49 @@ describe('validacaoEnvio', () => {
     expect(campos).toContain('equipamentos_inversores');
   });
 
+  it('permite envio sem e-mail e sem telefone (campos opcionais)', () => {
+    const res = validarParaEnvio(
+      dadosValidos({ email: '', telefone: '' }),
+      itensValidos,
+      anexosCompletos,
+    );
+    expect(res.podeEnviar).toBe(true);
+    expect(res.erros).toHaveLength(0);
+  });
+
+  it('bloqueia envio quando soma de créditos de beneficiárias ultrapassa 100%', () => {
+    const res = validarParaEnvio(
+      dadosValidos({
+        beneficiarias: [
+          {
+            id: '1',
+            numero_uc: '111',
+            titular: 'A',
+            documento: '',
+            endereco: '',
+            distribuidora: 'Celesc',
+            percentual: 60,
+            observacoes: '',
+          },
+          {
+            id: '2',
+            numero_uc: '222',
+            titular: 'B',
+            documento: '',
+            endereco: '',
+            distribuidora: 'Celesc',
+            percentual: 50,
+            observacoes: '',
+          },
+        ],
+      }),
+      itensValidos,
+      anexosCompletos,
+    );
+    expect(res.podeEnviar).toBe(false);
+    expect(res.erros.map((e) => e.campo)).toContain('secao-creditos');
+  });
+
   it('não exige data de nascimento para pessoa jurídica', () => {
     const res = validarParaEnvio(
       dadosValidos({

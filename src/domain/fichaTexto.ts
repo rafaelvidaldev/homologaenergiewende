@@ -6,6 +6,8 @@ import {
   formatarNumero,
   formatarNumeroFlexivel,
   formatarTelefone,
+  LABEL_CLASSIFICACAO_UC,
+  LABEL_SITUACAO_AMBIENTAL,
   LABEL_TIPO_INSTALACAO,
   LABEL_TIPO_INVERSOR,
   LABEL_TIPO_LIGACAO,
@@ -13,6 +15,7 @@ import {
 } from './formatadores';
 import { calcularPotencias } from './potencias';
 import type { Projeto, ProjetoItem } from './types';
+import { converterLatLngParaUtm, formatarMetrosUtm } from './utm';
 
 function textoLimpo(valor: string | null | undefined): string {
   return valor?.trim() ?? '';
@@ -70,6 +73,10 @@ export function gerarBlocoUc(projeto: Projeto): string {
     linhas.push(`Ligação: ${LABEL_TIPO_LIGACAO[projeto.tipo_ligacao]}`);
   }
 
+  if (projeto.classificacao_uc) {
+    linhas.push(`Classificação: ${LABEL_CLASSIFICACAO_UC[projeto.classificacao_uc]}`);
+  }
+
   if (projeto.disjuntor_geral_a != null && projeto.disjuntor_geral_a > 0) {
     linhas.push(`Disjuntor geral: ${projeto.disjuntor_geral_a} A`);
   }
@@ -114,13 +121,19 @@ export function gerarBlocoEndereco(projeto: Projeto): string {
 export function gerarBlocoLocalizacao(projeto: Projeto): string {
   if (projeto.latitude == null || projeto.longitude == null) return '';
 
-  const lat = formatarCoordenada(Number(projeto.latitude));
-  const lng = formatarCoordenada(Number(projeto.longitude));
+  const latNum = Number(projeto.latitude);
+  const lngNum = Number(projeto.longitude);
+  const lat = formatarCoordenada(latNum);
+  const lng = formatarCoordenada(lngNum);
+  const utm = converterLatLngParaUtm(latNum, lngNum);
 
   return [
     'LOCALIZAÇÃO',
     `Latitude: ${lat}`,
     `Longitude: ${lng}`,
+    `UTM X (Easting): ${formatarMetrosUtm(utm.easting)} m`,
+    `UTM Y (Northing): ${formatarMetrosUtm(utm.northing)} m`,
+    `Fuso UTM: ${utm.fuso} (${utm.hemisferio}) - ${utm.datum}`,
     `Google Maps: https://maps.google.com/?q=${lat},${lng}`,
   ].join('\n');
 }
@@ -255,6 +268,39 @@ export function gerarBlocoEquipamentos(itens: readonly ProjetoItem[]): string {
     .join('\n\n');
 }
 
+export function gerarBlocoCreditos(projeto: Projeto): string {
+  const lista = projeto.beneficiarias ?? [];
+  if (lista.length === 0) return '';
+
+  const linhas = lista.map((b, idx) => {
+    const partes = [
+      `${idx + 1}. UC ${b.numero_uc || '—'}`,
+      b.titular ? `- ${b.titular}` : '',
+      b.documento ? `(${formatarDocumento(b.documento)})` : '',
+      `- ${formatarNumeroFlexivel(Number(b.percentual) || 0)}%`,
+      b.distribuidora ? `(${b.distribuidora})` : '',
+    ].filter(Boolean);
+    const extra = [b.endereco, b.observacoes].filter((v) => v?.trim()).join(' | ');
+    return extra ? `${partes.join(' ')} — ${extra}` : partes.join(' ');
+  });
+
+  return ['DISTRIBUIÇÃO DE CRÉDITOS DE ENERGIA', ...linhas].join('\n');
+}
+
+export function gerarBlocoAmbiental(projeto: Projeto): string {
+  if (projeto.tipo_instalacao !== 'solo') return '';
+  const linhas: string[] = [];
+  if (projeto.situacao_ambiental) {
+    linhas.push(`Situação: ${LABEL_SITUACAO_AMBIENTAL[projeto.situacao_ambiental]}`);
+  }
+  const obs = textoLimpo(projeto.observacoes_ambiental);
+  if (obs) {
+    linhas.push(`Observações: ${obs}`);
+  }
+  if (linhas.length === 0) return '';
+  return ['DOCUMENTAÇÃO AMBIENTAL (SOLO)', ...linhas].join('\n');
+}
+
 export function gerarBlocoRecado(projeto: Projeto): string {
   const obs = textoLimpo(projeto.observacoes);
   if (!obs) return '';
@@ -280,6 +326,8 @@ export function gerarFichaCompleta(
     gerarBlocoEndereco(projeto),
     gerarBlocoLocalizacao(projeto),
     gerarBlocoInstalacao(projeto),
+    gerarBlocoAmbiental(projeto),
+    gerarBlocoCreditos(projeto),
     gerarBlocoModulos(itens),
     gerarBlocoInversores(itens),
     gerarBlocoBaterias(itens),
