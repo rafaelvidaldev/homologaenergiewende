@@ -30,6 +30,7 @@ import {
   LABEL_SITUACAO_AMBIENTAL,
   LABEL_STATUS_HOMOLOGACAO,
   limparDigitos,
+  normalizarDataIso,
 } from '@/domain/formatadores';
 import type { DemarcacaoMapa } from '@/domain/geometria';
 import { calcularPotencias } from '@/domain/potencias';
@@ -298,7 +299,7 @@ export function ProjetoFormPage() {
       setTipoPessoa(p.tipo_pessoa);
       setNome(p.nome);
       setDocumento(formatarDocumento(p.documento, p.tipo_pessoa));
-      setDataNascimento(p.data_nascimento ?? '');
+      setDataNascimento(normalizarDataIso(p.data_nascimento));
       setEmail(p.email);
       setTelefone(formatarTelefone(p.telefone));
       setNumeroUc(p.numero_uc);

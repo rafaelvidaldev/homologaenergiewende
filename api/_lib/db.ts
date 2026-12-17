@@ -1,5 +1,9 @@
-import { Pool } from 'pg';
+import { Pool, types } from 'pg';
 import { attachDatabasePool } from '@vercel/functions';
+
+// Retorna colunas PostgreSQL DATE (OID 1082) como string 'YYYY-MM-DD' pura,
+// evitando conversão UTC -> Date que desloca 1 dia no fuso do Brasil e quebra <input type="date">.
+types.setTypeParser(1082, (val: string) => val);
 
 let pool: Pool | null = null;
 

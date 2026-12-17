@@ -6,6 +6,7 @@ import {
   formatarNumero,
   formatarNumeroFlexivel,
   formatarTelefone,
+  normalizarDataIso,
 } from '../formatadores';
 
 describe('formatadores', () => {
@@ -18,9 +19,12 @@ describe('formatadores', () => {
     expect(formatarCep('89560000')).toBe('89560-000');
   });
 
-  it('formata datas YYYY-MM-DD sem deslocamento de fuso', () => {
+  it('formata datas YYYY-MM-DD e meia-noite UTC sem deslocamento de fuso', () => {
     expect(formatarData('1980-02-01')).toBe('01/02/1980');
+    expect(formatarData('1980-02-01T00:00:00.000Z')).toBe('01/02/1980');
     expect(formatarData('2026-12-17')).toBe('17/12/2026');
+    expect(normalizarDataIso('1980-02-01T00:00:00.000Z')).toBe('1980-02-01');
+    expect(normalizarDataIso('1980-02-01')).toBe('1980-02-01');
     expect(formatarData(null)).toBe('');
   });
 

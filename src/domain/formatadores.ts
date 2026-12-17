@@ -29,13 +29,27 @@ export function formatarCep(valor: string): string {
   return `${digits.slice(0, 5)}-${digits.slice(5)}`;
 }
 
+export function normalizarDataIso(valor: string | Date | null | undefined): string {
+  if (!valor) return '';
+  if (typeof valor === 'string') {
+    const match = /^(\d{4}-\d{2}-\d{2})/.exec(valor.trim());
+    if (match?.[1]) return match[1];
+    const parsed = new Date(valor);
+    if (Number.isNaN(parsed.getTime())) return '';
+    return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+  }
+  if (Number.isNaN(valor.getTime())) return '';
+  return `${valor.getFullYear()}-${String(valor.getMonth() + 1).padStart(2, '0')}-${String(valor.getDate()).padStart(2, '0')}`;
+}
+
 export function formatarData(valor: string | Date | null | undefined): string {
   if (!valor) return '';
 
   if (typeof valor === 'string') {
-    const isoDateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor.trim());
-    if (isoDateOnly) {
-      const [, ano, mes, dia] = isoDateOnly;
+    // Trata 'YYYY-MM-DD' e 'YYYY-MM-DDT00:00:00(.000)Z' sem deslocamento de fuso (UTC-3)
+    const isoDate = /^(\d{4})-(\d{2})-(\d{2})(?:T00:00:00(?:\.000)?Z)?$/.exec(valor.trim());
+    if (isoDate) {
+      const [, ano, mes, dia] = isoDate;
       return `${dia}/${mes}/${ano}`;
     }
 

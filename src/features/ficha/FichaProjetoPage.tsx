@@ -38,6 +38,7 @@ import {
   LABEL_STATUS_HOMOLOGACAO,
   LABEL_TIPO_INVERSOR,
   LABEL_TIPO_LIGACAO,
+  normalizarDataIso,
 } from '@/domain/formatadores';
 import { converterLatLngParaUtm, formatarUtmCompleto } from '@/domain/utm';
 import { calcularPotencias } from '@/domain/potencias';
@@ -145,7 +146,7 @@ export function FichaProjetoPage() {
     }
     setPendencia(p.pendencia ?? '');
     setProtocolo(p.protocolo_celesc ?? '');
-    setDataProtocolo(p.data_protocolo ?? '');
+    setDataProtocolo(normalizarDataIso(p.data_protocolo));
 
     void marcarVisto(id).then(() => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
