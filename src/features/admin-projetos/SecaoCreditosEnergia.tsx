@@ -150,6 +150,7 @@ export function SecaoCreditosEnergia({
                     <CampoInput
                       id={`ben-uc-${b.id}`}
                       label="Nº da UC beneficiária"
+                      dica="Código da UC que receberá os créditos."
                       inputMode="numeric"
                       value={b.numero_uc}
                       onChange={(e) => atualizarCampo(b.id, 'numero_uc', e.target.value)}
@@ -158,6 +159,7 @@ export function SecaoCreditosEnergia({
                     <CampoInput
                       id={`ben-titular-${b.id}`}
                       label="Nome do titular"
+                      dica="Titular conforme fatura da UC beneficiária."
                       value={b.titular}
                       onChange={(e) => atualizarCampo(b.id, 'titular', e.target.value)}
                       placeholder="Nome completo ou razão social"
@@ -165,6 +167,7 @@ export function SecaoCreditosEnergia({
                     <CampoInput
                       id={`ben-doc-${b.id}`}
                       label="CPF / CNPJ"
+                      dica="Documento do titular desta unidade."
                       inputMode="numeric"
                       value={formatarDocumento(b.documento)}
                       onChange={(e) =>
@@ -175,6 +178,7 @@ export function SecaoCreditosEnergia({
                     <CampoInput
                       id={`ben-dist-${b.id}`}
                       label="Distribuidora"
+                      dica="Mesma concessionária da unidade geradora."
                       value={b.distribuidora}
                       onChange={(e) => atualizarCampo(b.id, 'distribuidora', e.target.value)}
                       placeholder="Celesc"
@@ -182,6 +186,7 @@ export function SecaoCreditosEnergia({
                     <CampoInput
                       id={`ben-pct-${b.id}`}
                       label="Percentual de créditos (%)"
+                      dica="Fração destinada a esta UC (total até 100%)."
                       type="number"
                       min={0}
                       max={100}
@@ -197,6 +202,7 @@ export function SecaoCreditosEnergia({
                     <CampoInput
                       id={`ben-end-${b.id}`}
                       label="Endereço"
+                      dica="Endereço resumido da beneficiária."
                       value={b.endereco}
                       onChange={(e) => atualizarCampo(b.id, 'endereco', e.target.value)}
                       placeholder="Rua, nº, bairro, cidade"
@@ -205,6 +211,7 @@ export function SecaoCreditosEnergia({
                       <CampoInput
                         id={`ben-obs-${b.id}`}
                         label="Observações adicionais"
+                        dica="Opcional. Ordem de prioridade ou observação para a Celesc."
                         value={b.observacoes}
                         onChange={(e) => atualizarCampo(b.id, 'observacoes', e.target.value)}
                         placeholder="Opcional"

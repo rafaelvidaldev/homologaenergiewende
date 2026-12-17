@@ -951,6 +951,7 @@ export function FichaProjetoPage() {
                 <CampoSelect
                   id="status-homologacao-eng"
                   label="Novo status"
+                  dica="Atualize a etapa atual da homologação na Celesc."
                   value={statusNovo}
                   onChange={(e) =>
                     setStatusNovo(e.target.value as Exclude<StatusHomologacao, 'rascunho'>)
@@ -968,6 +969,7 @@ export function FichaProjetoPage() {
                     id="pendencia-eng"
                     label="Descrição da pendência"
                     obrigatorio
+                    dica="Informe exatamente o que a EnergieWende precisa corrigir ou enviar."
                     value={pendencia}
                     onChange={(e) => setPendencia(e.target.value)}
                     placeholder="Explique o que falta ou precisa ser corrigido pela EnergieWende."
@@ -978,6 +980,7 @@ export function FichaProjetoPage() {
                   <CampoInput
                     id="protocolo-celesc"
                     label="Nº do protocolo Celesc"
+                    dica="Protocolo/PEP gerado no portal da distribuidora."
                     value={protocolo}
                     onChange={(e) => setProtocolo(e.target.value)}
                     placeholder="Opcional"
@@ -985,6 +988,7 @@ export function FichaProjetoPage() {
                   <CampoInput
                     id="data-protocolo"
                     label="Data do protocolo"
+                    dica="Data em que o pedido foi protocolado."
                     type="date"
                     value={dataProtocolo}
                     onChange={(e) => setDataProtocolo(e.target.value)}
@@ -994,6 +998,7 @@ export function FichaProjetoPage() {
                 <CampoTextarea
                   id="comentario-eng"
                   label="Comentário para o histórico"
+                  dica="Registrado na linha do tempo e visível para a EnergieWende."
                   value={comentario}
                   onChange={(e) => setComentario(e.target.value)}
                   placeholder="Observação opcional sobre o andamento..."

@@ -164,6 +164,7 @@ export function EquipamentoForm({
           id="eq-tipo"
           label="Tipo de equipamento"
           obrigatorio
+          dica="Define os campos técnicos obrigatórios para o catálogo."
           value={tipo}
           disabled={Boolean(equipamentoEdicao)}
           onChange={(e) => setTipo(e.target.value as TipoEquipamento)}
@@ -177,6 +178,7 @@ export function EquipamentoForm({
           id="eq-marca"
           label="Marca"
           obrigatorio
+          dica="Fabricante do equipamento."
           value={marca}
           onChange={(e) => setMarca(e.target.value)}
           placeholder="Ex.: Canadian, Deye, Hoymiles"
@@ -186,6 +188,7 @@ export function EquipamentoForm({
           id="eq-modelo"
           label="Modelo"
           obrigatorio
+          dica="Nome comercial exato conforme datasheet e Inmetro."
           value={modelo}
           onChange={(e) => setModelo(e.target.value)}
           placeholder="Ex.: HiKu7 620W"
@@ -194,6 +197,7 @@ export function EquipamentoForm({
         <CampoInput
           id="eq-codigo"
           label="Código / SKU do fabricante"
+          dica="Opcional. Código interno ou referência do fabricante."
           value={codigo}
           onChange={(e) => setCodigo(e.target.value)}
           placeholder="Opcional"
@@ -202,6 +206,7 @@ export function EquipamentoForm({
         <CampoInput
           id="eq-inmetro"
           label="Registro Inmetro"
+          dica="Número de registro na tabela do Inmetro."
           value={registroInmetro}
           onChange={(e) => setRegistroInmetro(e.target.value)}
           placeholder="Ex.: 004567/2025"
@@ -212,6 +217,7 @@ export function EquipamentoForm({
             id="eq-wp"
             label="Potência (Wp)"
             obrigatorio
+            dica="Potência pico unitária do módulo em Watts-pico."
             inputMode="decimal"
             value={potenciaWp}
             onChange={(e) => setPotenciaWp(e.target.value)}
@@ -225,6 +231,7 @@ export function EquipamentoForm({
               id="eq-kw"
               label="Potência nominal CA (kW)"
               obrigatorio
+              dica="Potência nominal de saída CA em quilowatts."
               inputMode="decimal"
               value={potenciaNominalKw}
               onChange={(e) => setPotenciaNominalKw(e.target.value)}
@@ -233,6 +240,7 @@ export function EquipamentoForm({
             <CampoSelect
               id="eq-tipo-inversor"
               label="Tipo de inversor"
+              dica="String (on-grid), Híbrido (com bateria) ou Microinversor."
               value={tipoInversor}
               onChange={(e) => setTipoInversor(e.target.value as TipoInversor)}
             >
@@ -244,6 +252,7 @@ export function EquipamentoForm({
               id="eq-fases"
               label="Fases"
               obrigatorio
+              dica="Configuração de fases da saída CA do inversor."
               value={fases}
               onChange={(e) => setFases(e.target.value as TipoLigacao)}
             >
@@ -260,6 +269,7 @@ export function EquipamentoForm({
               id="eq-kwh"
               label="Capacidade (kWh)"
               obrigatorio
+              dica="Energia nominal armazenada por unidade de bateria."
               inputMode="decimal"
               value={capacidadeKwh}
               onChange={(e) => setCapacidadeKwh(e.target.value)}
@@ -268,6 +278,7 @@ export function EquipamentoForm({
             <CampoInput
               id="eq-bat-kw"
               label="Potência de carga/descarga (kW)"
+              dica="Opcional. Potência contínua de carga ou descarga."
               inputMode="decimal"
               value={potenciaNominalKw}
               onChange={(e) => setPotenciaNominalKw(e.target.value)}
@@ -276,6 +287,7 @@ export function EquipamentoForm({
             <CampoInput
               id="eq-tensao"
               label="Tensão nominal (V)"
+              dica="Opcional. Tensão nominal da bateria (ex.: 51,2 V)."
               inputMode="decimal"
               value={tensaoNominalV}
               onChange={(e) => setTensaoNominalV(e.target.value)}
@@ -284,6 +296,7 @@ export function EquipamentoForm({
             <CampoInput
               id="eq-tecnologia"
               label="Tecnologia"
+              dica="Química das células (ex.: LFP)."
               value={tecnologia}
               onChange={(e) => setTecnologia(e.target.value)}
               placeholder="Ex.: LFP"

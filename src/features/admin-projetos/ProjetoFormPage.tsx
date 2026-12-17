@@ -1277,6 +1277,7 @@ export function ProjetoFormPage() {
               label={tipoPessoa === 'juridica' ? 'Razão social' : 'Nome completo'}
               obrigatorio
               erro={errosPorCampo.get('nome')}
+              dica="Conforme consta na fatura da Celesc ou documento oficial."
               value={nome}
               onChange={(e) => setNome(e.target.value)}
               placeholder={tipoPessoa === 'juridica' ? 'Empresa Ltda' : 'João da Silva'}
@@ -1287,6 +1288,7 @@ export function ProjetoFormPage() {
               label={tipoPessoa === 'juridica' ? 'CNPJ' : 'CPF'}
               obrigatorio
               erro={errosPorCampo.get('documento')}
+              dica="Apenas números; os dígitos verificadores são validados automaticamente."
               inputMode="numeric"
               value={documento}
               onChange={(e) => setDocumento(formatarDocumento(e.target.value, tipoPessoa))}
@@ -1299,6 +1301,7 @@ export function ProjetoFormPage() {
                 label="Data de nascimento"
                 obrigatorio
                 erro={errosPorCampo.get('data_nascimento')}
+                dica="Obrigatória para pessoa física no portal da Celesc."
                 type="date"
                 value={dataNascimento}
                 onChange={(e) => setDataNascimento(e.target.value)}
@@ -1309,6 +1312,7 @@ export function ProjetoFormPage() {
               id="email"
               label="E-mail (opcional)"
               erro={errosPorCampo.get('email')}
+              dica="Opcional. Usado caso a distribuidora precise contatar o titular."
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -1319,6 +1323,7 @@ export function ProjetoFormPage() {
               id="telefone"
               label="Telefone / WhatsApp (opcional)"
               erro={errosPorCampo.get('telefone')}
+              dica="Opcional. Número com DDD para contato ou agendamento de vistoria."
               inputMode="numeric"
               value={telefone}
               onChange={(e) => setTelefone(formatarTelefone(e.target.value))}
@@ -1335,6 +1340,7 @@ export function ProjetoFormPage() {
               label="Nº da UC"
               obrigatorio
               erro={errosPorCampo.get('numero_uc')}
+              dica="Código da unidade consumidora no topo da fatura."
               inputMode="numeric"
               value={numeroUc}
               onChange={(e) => setNumeroUc(e.target.value)}
@@ -1344,6 +1350,7 @@ export function ProjetoFormPage() {
             <CampoInput
               id="distribuidora"
               label="Distribuidora"
+              dica="Concessionária local (padrão: Celesc)."
               value={distribuidora}
               onChange={(e) => setDistribuidora(e.target.value)}
               placeholder="Celesc"
@@ -1354,6 +1361,7 @@ export function ProjetoFormPage() {
               label="Tipo de ligação"
               obrigatorio
               erro={errosPorCampo.get('tipo_ligacao')}
+              dica="Tipo de fornecimento informado na fatura."
               value={tipoLigacao}
               onChange={(e) => setTipoLigacao(e.target.value as TipoLigacao | '')}
             >
@@ -1366,6 +1374,7 @@ export function ProjetoFormPage() {
             <CampoSelect
               id="classificacao_uc"
               label="Classificação da UC (opcional)"
+              dica="Classe de consumo (residencial, rural, comercial...)."
               value={classificacaoUc}
               onChange={(e) => setClassificacaoUc(e.target.value as ClassificacaoUc | '')}
             >
@@ -1380,6 +1389,7 @@ export function ProjetoFormPage() {
             <CampoInput
               id="disjuntor_geral_a"
               label="Disjuntor geral (A)"
+              dica="Opcional. Corrente nominal do disjuntor do padrão."
               inputMode="numeric"
               value={disjuntorGeralA}
               onChange={(e) => setDisjuntorGeralA(limparDigitos(e.target.value))}
@@ -1413,6 +1423,7 @@ export function ProjetoFormPage() {
                   label="Logradouro"
                   obrigatorio
                   erro={errosPorCampo.get('logradouro')}
+                  dica="Rua, avenida, rodovia ou estrada rural do imóvel."
                   value={logradouro}
                   onChange={(e) => setLogradouro(e.target.value)}
                   placeholder="Rua, Avenida ou Estrada"
@@ -1425,6 +1436,7 @@ export function ProjetoFormPage() {
                   label="Número"
                   obrigatorio
                   erro={errosPorCampo.get('numero')}
+                  dica='Use "S/N" se rural.'
                   value={numero}
                   onChange={(e) => setNumero(e.target.value)}
                   placeholder="123"
@@ -1435,6 +1447,7 @@ export function ProjetoFormPage() {
                 <CampoInput
                   id="complemento"
                   label="Complemento"
+                  dica="Opcional. Apto, lote, bloco ou referência."
                   value={complemento}
                   onChange={(e) => setComplemento(e.target.value)}
                   placeholder="Apto, sala, bloco (opcional)"
@@ -1447,6 +1460,7 @@ export function ProjetoFormPage() {
                   label="Bairro"
                   obrigatorio
                   erro={errosPorCampo.get('bairro')}
+                  dica="Bairro, distrito ou linha/comunidade rural."
                   value={bairro}
                   onChange={(e) => setBairro(e.target.value)}
                   placeholder="Centro"
@@ -1459,6 +1473,7 @@ export function ProjetoFormPage() {
                   label="Cidade"
                   obrigatorio
                   erro={errosPorCampo.get('cidade')}
+                  dica="Município da obra."
                   value={cidade}
                   onChange={(e) => setCidade(e.target.value)}
                   placeholder="Videira"
@@ -1471,6 +1486,7 @@ export function ProjetoFormPage() {
                   label="UF"
                   obrigatorio
                   erro={errosPorCampo.get('uf')}
+                  dica="Sigla (2 letras)."
                   maxLength={2}
                   value={uf}
                   onChange={(e) => setUf(e.target.value.toUpperCase())}
@@ -1508,6 +1524,7 @@ export function ProjetoFormPage() {
                 label="Tipo de instalação"
                 obrigatorio
                 erro={errosPorCampo.get('tipo_instalacao')}
+                dica='Onde os módulos serão fixados. "Solo" libera o bloco de documentação ambiental.'
                 value={tipoInstalacao}
                 onChange={(e) => {
                   const val = e.target.value as TipoInstalacao | '';
@@ -1529,6 +1546,7 @@ export function ProjetoFormPage() {
                   label="Tipo de telhado"
                   obrigatorio
                   erro={errosPorCampo.get('tipo_telhado')}
+                  dica="Material da cobertura onde será instalada a estrutura."
                   value={tipoTelhado}
                   onChange={(e) => setTipoTelhado(e.target.value as TipoTelhado | '')}
                 >
@@ -1558,6 +1576,7 @@ export function ProjetoFormPage() {
                   <CampoSelect
                     id="situacao_ambiental"
                     label="Situação da documentação ambiental"
+                    dica="Informe se já possui licença/dispensa ou se depende de avaliação técnica."
                     value={situacaoAmbiental}
                     onChange={(e) =>
                       setSituacaoAmbiental(e.target.value as SituacaoAmbiental | '')
@@ -1955,6 +1974,7 @@ export function ProjetoFormPage() {
               <CampoSelect
                 id="categoria-anexo"
                 label="Categoria do arquivo"
+                dica="Selecione o tipo de documento antes de anexar."
                 value={categoriaUpload}
                 onChange={(e) => setCategoriaUpload(e.target.value as CategoriaAnexoAdmin)}
               >
@@ -2062,6 +2082,7 @@ export function ProjetoFormPage() {
           <CampoTextarea
             id="observacoes"
             label="Observações gerais"
+            dica="Opcional. Recado livre sobre padrão de entrada, acesso ao imóvel, particularidades ou prazo."
             value={observacoes}
             onChange={(e) => setObservacoes(e.target.value)}
             placeholder="Informações úteis sobre padrão, acesso ao local, preferência do cliente..."
