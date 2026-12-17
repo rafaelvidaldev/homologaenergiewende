@@ -25,7 +25,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|logo-energiewende\\.svg|robots\\.txt).*)",
+      "source": "/((?!api/|assets/|logo-energiewende.*\\.(?:png|svg)|robots\\.txt).*)",
       "destination": "/index.html"
     }
   ]

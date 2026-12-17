@@ -21,7 +21,7 @@ export function LayoutAdmin({ children }: { children: ReactNode }) {
           <div className="flex items-center gap-4">
             <Link to="/admin" className="flex items-center">
               <img
-                src="/logo-energiewende.svg"
+                src="/logo-energiewende.png"
                 alt="EnergieWende"
                 className="h-7 w-auto sm:h-8"
               />
@@ -94,7 +94,7 @@ export function LayoutEngenheiro({ children }: { children: ReactNode }) {
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
           <Link to="/painel" className="flex items-center gap-3">
             <img
-              src="/logo-energiewende.svg"
+              src="/logo-energiewende.png"
               alt="EnergieWende"
               className="h-7 w-auto sm:h-8"
             />

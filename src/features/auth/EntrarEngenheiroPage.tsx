@@ -46,7 +46,7 @@ export function EntrarEngenheiroPage() {
         <div className="rounded-[16px] border border-linha bg-nevoa p-6 sm:p-8">
           <div className="mb-6 flex flex-col items-start">
             <img
-              src="/logo-energiewende.svg"
+              src="/logo-energiewende.png"
               alt="EnergieWende"
               className="h-9 w-auto"
             />

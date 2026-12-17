@@ -42,7 +42,7 @@ export function App() {
       <main className="min-h-screen bg-white px-4 py-12 text-texto">
         <div className="mx-auto max-w-xl rounded-[16px] border border-linha bg-nevoa p-6">
           <img
-            src="/logo-energiewende.svg"
+            src="/logo-energiewende.png"
             alt="EnergieWende"
             className="mb-6 h-8 w-auto"
           />
