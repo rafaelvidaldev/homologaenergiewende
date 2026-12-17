@@ -1,4 +1,9 @@
-import { forwardRef, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import {
+  forwardRef,
+  type InputHTMLAttributes,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
+} from 'react';
 
 interface CampoBaseProps {
   label: string;
@@ -15,6 +20,7 @@ export const CampoInput = forwardRef<
   HTMLInputElement,
   CampoBaseProps & InputHTMLAttributes<HTMLInputElement>
 >(function CampoInput({ label, id, erro, dica, obrigatorio, className = '', ...props }, ref) {
+  const descId = erro ? `${id}-erro` : dica ? `${id}-dica` : undefined;
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-xs font-semibold text-texto">
@@ -25,11 +31,20 @@ export const CampoInput = forwardRef<
         ref={ref}
         id={id}
         aria-invalid={Boolean(erro)}
+        aria-describedby={descId}
         className={`${INPUT_CLASS} ${erro ? 'border-red-500' : ''} ${className}`}
         {...props}
       />
-      {dica && !erro && <p className="text-xs text-texto/60">{dica}</p>}
-      {erro && <p className="text-xs font-medium text-red-700">{erro}</p>}
+      {dica && !erro && (
+        <p id={`${id}-dica`} className="text-xs text-texto/60">
+          {dica}
+        </p>
+      )}
+      {erro && (
+        <p id={`${id}-erro`} role="alert" className="text-xs font-medium text-red-700">
+          {erro}
+        </p>
+      )}
     </div>
   );
 });
@@ -37,7 +52,11 @@ export const CampoInput = forwardRef<
 export const CampoSelect = forwardRef<
   HTMLSelectElement,
   CampoBaseProps & SelectHTMLAttributes<HTMLSelectElement>
->(function CampoSelect({ label, id, erro, dica, obrigatorio, className = '', children, ...props }, ref) {
+>(function CampoSelect(
+  { label, id, erro, dica, obrigatorio, className = '', children, ...props },
+  ref,
+) {
+  const descId = erro ? `${id}-erro` : dica ? `${id}-dica` : undefined;
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-xs font-semibold text-texto">
@@ -48,13 +67,22 @@ export const CampoSelect = forwardRef<
         ref={ref}
         id={id}
         aria-invalid={Boolean(erro)}
+        aria-describedby={descId}
         className={`${INPUT_CLASS} ${erro ? 'border-red-500' : ''} ${className}`}
         {...props}
       >
         {children}
       </select>
-      {dica && !erro && <p className="text-xs text-texto/60">{dica}</p>}
-      {erro && <p className="text-xs font-medium text-red-700">{erro}</p>}
+      {dica && !erro && (
+        <p id={`${id}-dica`} className="text-xs text-texto/60">
+          {dica}
+        </p>
+      )}
+      {erro && (
+        <p id={`${id}-erro`} role="alert" className="text-xs font-medium text-red-700">
+          {erro}
+        </p>
+      )}
     </div>
   );
 });
@@ -63,6 +91,7 @@ export const CampoTextarea = forwardRef<
   HTMLTextAreaElement,
   CampoBaseProps & TextareaHTMLAttributes<HTMLTextAreaElement>
 >(function CampoTextarea({ label, id, erro, dica, obrigatorio, className = '', ...props }, ref) {
+  const descId = erro ? `${id}-erro` : dica ? `${id}-dica` : undefined;
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-xs font-semibold text-texto">
@@ -73,11 +102,20 @@ export const CampoTextarea = forwardRef<
         ref={ref}
         id={id}
         aria-invalid={Boolean(erro)}
+        aria-describedby={descId}
         className={`${INPUT_CLASS} min-h-[96px] resize-y py-2.5 ${erro ? 'border-red-500' : ''} ${className}`}
         {...props}
       />
-      {dica && !erro && <p className="text-xs text-texto/60">{dica}</p>}
-      {erro && <p className="text-xs font-medium text-red-700">{erro}</p>}
+      {dica && !erro && (
+        <p id={`${id}-dica`} className="text-xs text-texto/60">
+          {dica}
+        </p>
+      )}
+      {erro && (
+        <p id={`${id}-erro`} role="alert" className="text-xs font-medium text-red-700">
+          {erro}
+        </p>
+      )}
     </div>
   );
 });

@@ -8,15 +8,18 @@ interface ItemInput {
   snapshot: Record<string, unknown>;
 }
 
-function calcularModulosKwp(itens: { quantidade: number; snapshot: Record<string, unknown> }[]): number {
-  let somaWp = 0;
-  for (const item of itens) {
-    if (item.snapshot?.tipo === 'modulo' && Number(item.quantidade) > 0) {
-      somaWp += Number(item.quantidade) * (Number(item.snapshot.potencia_wp) || 0);
-    }
-  }
-  return Math.round((somaWp / 1000) * 10000) / 10000;
-}
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const STATUS_VALIDOS = new Set([
+  'rascunho',
+  'enviado',
+  'em_analise',
+  'pendencia',
+  'protocolado',
+  'aprovado',
+  'vistoria',
+  'ligado',
+  'cancelado',
+]);
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const sessao = obterSessaoRequest(req);
@@ -27,9 +30,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const pool = getPool();
   const id = typeof req.query.id === 'string' ? req.query.id : '';
 
+  if (id && !UUID_REGEX.test(id)) {
+    return res.status(400).json({ error: 'Identificador de projeto inválido.' });
+  }
+
   try {
     // ------------------------------------------------------------------------
-    // GET: detalhe por ?id=... ou listagem
+    // GET: detalhe por ?id=... ou listagem otimizada (agregação no Postgres)
     // ------------------------------------------------------------------------
     if (req.method === 'GET') {
       if (id) {
@@ -44,15 +51,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         const [itensRes, anexosRes, histRes] = await Promise.all([
           pool.query(
-            'select * from public.projeto_itens where projeto_id = $1 order by created_at asc',
+            'select id, projeto_id, equipamento_id, quantidade, snapshot, created_at from public.projeto_itens where projeto_id = $1 order by created_at asc',
             [id],
           ),
           pool.query(
-            'select * from public.projeto_anexos where projeto_id = $1 order by created_at desc',
+            'select id, projeto_id, categoria, nome_original, path, tamanho_bytes, mime_type, enviado_por_papel, created_at from public.projeto_anexos where projeto_id = $1 order by created_at desc',
             [id],
           ),
           pool.query(
-            'select * from public.projeto_historico where projeto_id = $1 order by created_at desc',
+            'select id, projeto_id, status_anterior, status_novo, comentario, autor_papel, created_at from public.projeto_historico where projeto_id = $1 order by created_at desc',
             [id],
           ),
         ]);
@@ -68,33 +75,50 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const escopo = typeof req.query.escopo === 'string' ? req.query.escopo : 'admin';
       const somenteNaoRascunho = sessao.papel === 'engenheiro' || escopo === 'painel';
 
-      const projetosRes = await pool.query(
-        somenteNaoRascunho
-          ? `select * from public.projetos where status <> 'rascunho' order by enviado_em desc nulls last, created_at desc`
-          : `select * from public.projetos order by updated_at desc`,
+      // Otimização de egress (neon-postgres): seleciona apenas colunas da lista
+      // e agrega kWp dos módulos direto no Postgres sem trafegar JSONB pela rede.
+      const { rows } = await pool.query(
+        `select
+           p.id,
+           p.codigo,
+           p.status,
+           p.tipo_pessoa,
+           p.nome,
+           p.documento,
+           p.numero_uc,
+           p.cidade,
+           p.uf,
+           p.enviado_em,
+           p.visto_engenheiro_em,
+           p.atualizado_engenheiro_em,
+           p.visto_admin_em,
+           p.created_at,
+           p.updated_at,
+           coalesce(
+             round(
+               sum(
+                 case
+                   when pi.snapshot->>'tipo' = 'modulo' and pi.quantidade > 0
+                   then pi.quantidade * coalesce((pi.snapshot->>'potencia_wp')::numeric, 0)
+                   else 0
+                 end
+               ) / 1000.0,
+               4
+             ),
+             0
+           )::float8 as "potenciaModulosKwp"
+         from public.projetos p
+         left join public.projeto_itens pi on pi.projeto_id = p.id
+         ${somenteNaoRascunho ? "where p.status <> 'rascunho'" : ''}
+         group by p.id
+         order by ${
+           somenteNaoRascunho
+             ? 'p.enviado_em desc nulls last, p.created_at desc'
+             : 'p.updated_at desc'
+         }`,
       );
 
-      const ids = projetosRes.rows.map((p) => p.id as string);
-      const itensPorProjeto = new Map<string, { quantidade: number; snapshot: Record<string, unknown> }[]>();
-
-      if (ids.length > 0) {
-        const itensRes = await pool.query(
-          'select projeto_id, quantidade, snapshot from public.projeto_itens where projeto_id = any($1::uuid[])',
-          [ids],
-        );
-        for (const row of itensRes.rows) {
-          const lista = itensPorProjeto.get(row.projeto_id) ?? [];
-          lista.push({ quantidade: row.quantidade, snapshot: row.snapshot });
-          itensPorProjeto.set(row.projeto_id, lista);
-        }
-      }
-
-      const resultado = projetosRes.rows.map((p) => ({
-        ...p,
-        potenciaModulosKwp: calcularModulosKwp(itensPorProjeto.get(p.id) ?? []),
-      }));
-
-      return res.status(200).json(resultado);
+      return res.status(200).json(rows);
     }
 
     // ------------------------------------------------------------------------
@@ -269,7 +293,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // ------------------------------------------------------------------------
-    // PATCH: ações específicas (marcar_visto, atualizar_homologacao, enviar, status, cancelar)
+    // PATCH: ações específicas
     // ------------------------------------------------------------------------
     if (req.method === 'PATCH') {
       if (!id) {
@@ -303,8 +327,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const dataProtocolo = body.dataProtocolo ? String(body.dataProtocolo) : null;
         const comentario = body.comentario ? String(body.comentario).trim() : null;
 
-        if (!novoStatus || novoStatus === 'rascunho') {
-          return res.status(400).json({ error: 'Não é permitido voltar o projeto para rascunho.' });
+        if (!STATUS_VALIDOS.has(novoStatus) || novoStatus === 'rascunho') {
+          return res.status(400).json({ error: 'Status inválido ou não permitido.' });
         }
         if (novoStatus === 'pendencia' && !pendencia) {
           return res.status(400).json({ error: 'Descreva a pendência antes de salvar.' });
@@ -365,6 +389,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               ? 'cancelado'
               : String(body.status ?? '');
         const pendencia = body.pendencia ? String(body.pendencia).trim() : null;
+
+        if (!STATUS_VALIDOS.has(novoStatus)) {
+          return res.status(400).json({ error: 'Status informado é inválido.' });
+        }
 
         const client = await pool.connect();
         try {

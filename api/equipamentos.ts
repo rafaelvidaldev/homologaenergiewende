@@ -2,6 +2,8 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { obterSessaoRequest } from './_lib/auth.js';
 import { getPool } from './_lib/db.js';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const sessao = obterSessaoRequest(req);
   if (!sessao) {
@@ -14,7 +16,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (req.method === 'GET') {
       const tipo = typeof req.query.tipo === 'string' ? req.query.tipo : undefined;
       const apenasAtivos = req.query.apenasAtivos === 'true';
-      const busca = typeof req.query.busca === 'string' ? req.query.busca.trim().toLowerCase() : '';
+      const busca = typeof req.query.busca === 'string' ? req.query.busca.trim() : '';
 
       const condicoes: string[] = [];
       const params: unknown[] = [];
@@ -26,23 +28,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (apenasAtivos) {
         condicoes.push('ativo = true');
       }
+      if (busca) {
+        params.push(`%${busca}%`);
+        const idx = params.length;
+        condicoes.push(
+          `(marca ilike $${idx} or modelo ilike $${idx} or coalesce(codigo, '') ilike $${idx} or coalesce(registro_inmetro, '') ilike $${idx})`,
+        );
+      }
 
       const where = condicoes.length > 0 ? `where ${condicoes.join(' and ')}` : '';
       const { rows } = await pool.query(
-        `select * from public.equipamentos ${where} order by ativo desc, marca asc, modelo asc`,
+        `select
+           id, tipo, marca, modelo, codigo, registro_inmetro,
+           potencia_wp, potencia_nominal_kw, tipo_inversor, fases,
+           capacidade_kwh, tensao_nominal_v, tecnologia,
+           datasheet_path, certificado_inmetro_path, ativo,
+           created_at, updated_at
+         from public.equipamentos
+         ${where}
+         order by ativo desc, marca asc, modelo asc`,
         params,
       );
 
-      const filtrados = busca
-        ? rows.filter((eq) =>
-            [eq.marca, eq.modelo, eq.codigo ?? '', eq.registro_inmetro ?? '']
-              .join(' ')
-              .toLowerCase()
-              .includes(busca),
-          )
-        : rows;
-
-      return res.status(200).json(filtrados);
+      return res.status(200).json(rows);
     }
 
     if (sessao.papel !== 'admin') {
@@ -84,8 +92,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (req.method === 'PATCH') {
       const id = typeof req.query.id === 'string' ? req.query.id : '';
-      if (!id) {
-        return res.status(400).json({ error: 'ID do equipamento é obrigatório.' });
+      if (!UUID_REGEX.test(id)) {
+        return res.status(400).json({ error: 'Identificador de equipamento inválido.' });
       }
 
       const b = (req.body ?? {}) as Record<string, unknown>;

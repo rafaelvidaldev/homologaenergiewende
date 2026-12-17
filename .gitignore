@@ -37,3 +37,11 @@ coverage/
 .vercel/
 .turbo/
 .neon
+
+# skills:start
+/.agents/skills/neon
+/.agents/skills/neon-postgres
+/.agents/skills/vercel-composition-patterns
+/.agents/skills/vercel-react-best-practices
+/.agents/skills/web-design-guidelines
+# skills:end

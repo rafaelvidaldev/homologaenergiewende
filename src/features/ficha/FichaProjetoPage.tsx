@@ -56,7 +56,7 @@ import { EstadoVazio, SkeletonBloco } from '@/components/ui/EstadoVazio';
 import { LayoutEngenheiro } from '@/components/ui/Layout';
 import { SeloStatus } from '@/components/ui/Selo';
 import { useAuth } from '@/features/auth/AuthContext';
-import { baixarTudoZip, type ProgressoZip } from './baixarTudo';
+import type { ProgressoZip } from './baixarTudo';
 import { CampoCopiavel, CelulaCopiavel } from './CampoCopiavel';
 import {
   CAMPOS_CLIENTE,
@@ -171,6 +171,7 @@ export function FichaProjetoPage() {
     if (!detalhe || progressoZip) return;
     setProgressoZip({ atual: 0, total: 1, mensagem: 'Preparando arquivos...' });
     try {
+      const { baixarTudoZip } = await import('./baixarTudo');
       await baixarTudoZip(detalhe.projeto, detalhe.itens, detalhe.anexos, setProgressoZip);
       toast.success('Download do pacote .zip iniciado.');
     } catch (err) {

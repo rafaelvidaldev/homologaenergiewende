@@ -7,6 +7,16 @@ import {
 } from './_lib/auth.js';
 import { getPool } from './_lib/db.js';
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // 4 MB
+const MIME_PERMITIDOS = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+]);
 const CATEGORIAS_ENGENHARIA = new Set([
   'art',
   'diagrama_unifilar',
@@ -44,9 +54,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       const sessao = obterSessaoRequest(req);
-      const autorizado = Boolean(sessao) || verificarTokenDownload(token, path);
-      if (!autorizado) {
+      const tokenValido = verificarTokenDownload(token, path);
+      if (!sessao && !tokenValido) {
         return res.status(401).json({ error: 'Link expirado ou sem permissão.' });
+      }
+
+      // Proteção contra IDOR: engenheiro não pode baixar anexo de projeto em rascunho
+      if (sessao?.papel === 'engenheiro' && path.startsWith('projetos/')) {
+        const projetoIdDoPath = path.split('/')[1] ?? '';
+        if (UUID_REGEX.test(projetoIdDoPath)) {
+          const check = await pool.query('select status from public.projetos where id = $1', [
+            projetoIdDoPath,
+          ]);
+          if (!check.rows[0] || check.rows[0].status === 'rascunho') {
+            return res.status(404).json({ error: 'Arquivo não encontrado.' });
+          }
+        }
       }
 
       const { rows } = await pool.query<{ mime_type: string; dados: Buffer }>(
@@ -81,6 +104,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (!path) {
           return res.status(400).json({ error: 'Caminho não informado.' });
         }
+
+        if (sessao.papel === 'engenheiro' && path.startsWith('projetos/')) {
+          const projetoIdDoPath = path.split('/')[1] ?? '';
+          if (UUID_REGEX.test(projetoIdDoPath)) {
+            const check = await pool.query('select status from public.projetos where id = $1', [
+              projetoIdDoPath,
+            ]);
+            if (!check.rows[0] || check.rows[0].status === 'rascunho') {
+              return res.status(403).json({ error: 'Sem permissão para este arquivo.' });
+            }
+          }
+        }
+
         const token = criarTokenDownload(path, sessao.papel);
         return res.status(200).json({
           url: `/api/arquivos?path=${encodeURIComponent(path)}&token=${encodeURIComponent(token)}`,
@@ -98,11 +134,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const mimeType = String(body.mimeType ?? 'application/pdf');
         const conteudoBase64 = String(body.conteudoBase64 ?? '');
 
-        if (!equipamentoId || (tipoArquivo !== 'datasheet' && tipoArquivo !== 'certificado')) {
+        if (
+          !UUID_REGEX.test(equipamentoId) ||
+          (tipoArquivo !== 'datasheet' && tipoArquivo !== 'certificado')
+        ) {
           return res.status(400).json({ error: 'Parâmetros de upload inválidos.' });
         }
 
+        if (mimeType !== 'application/pdf') {
+          return res.status(400).json({ error: 'Apenas arquivos PDF são aceitos no catálogo.' });
+        }
+
         const buffer = Buffer.from(conteudoBase64, 'base64');
+        if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
+          return res.status(413).json({ error: 'Arquivo excede o limite de 4 MB.' });
+        }
+
         const path = `equipamentos/${equipamentoId}/${tipoArquivo}/${crypto.randomUUID()}-${sanitizarNome(nomeOriginal)}`;
 
         await pool.query(
@@ -121,8 +168,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const mimeType = String(body.mimeType ?? 'application/octet-stream');
         const conteudoBase64 = String(body.conteudoBase64 ?? '');
 
-        if (!projetoId || !categoria || !conteudoBase64) {
-          return res.status(400).json({ error: 'Dados do anexo incompletos.' });
+        if (!UUID_REGEX.test(projetoId) || !categoria || !conteudoBase64) {
+          return res.status(400).json({ error: 'Dados do anexo incompletos ou inválidos.' });
+        }
+
+        if (!MIME_PERMITIDOS.has(mimeType)) {
+          return res.status(400).json({
+            error: 'Formato não aceito. Envie PDF, JPG, PNG, WEBP ou HEIC.',
+          });
         }
 
         if (sessao.papel === 'engenheiro') {
@@ -140,6 +193,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
 
         const buffer = Buffer.from(conteudoBase64, 'base64');
+        if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
+          return res.status(413).json({ error: 'Arquivo excede o limite de 4 MB.' });
+        }
+
         const path = `projetos/${projetoId}/${categoria}/${crypto.randomUUID()}-${sanitizarNome(nomeOriginal)}`;
 
         const client = await pool.connect();
@@ -180,8 +237,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       const anexoId = typeof req.query.anexoId === 'string' ? req.query.anexoId : '';
-      if (!anexoId) {
-        return res.status(400).json({ error: 'anexoId é obrigatório.' });
+      if (!UUID_REGEX.test(anexoId)) {
+        return res.status(400).json({ error: 'Identificador de anexo inválido.' });
       }
 
       const client = await pool.connect();

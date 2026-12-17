@@ -1,3 +1,4 @@
+import { lazy, Suspense, type ReactNode } from 'react';
 import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router-dom';
 import { validarEnv } from '@/lib/env';
 import { SkeletonBloco } from '@/components/ui/EstadoVazio';
@@ -5,11 +6,45 @@ import { AuthProvider, useAuth } from '@/features/auth/AuthContext';
 import { EntrarAdminPage } from '@/features/auth/EntrarAdminPage';
 import { EntrarEngenheiroPage } from '@/features/auth/EntrarEngenheiroPage';
 import { RotaProtegida } from '@/features/auth/RotaProtegida';
-import { EquipamentosPage } from '@/features/admin-equipamentos/EquipamentosPage';
-import { ProjetoFormPage } from '@/features/admin-projetos/ProjetoFormPage';
-import { ProjetosAdminPage } from '@/features/admin-projetos/ProjetosAdminPage';
-import { FichaProjetoPage } from '@/features/ficha/FichaProjetoPage';
-import { PainelEngenheiroPage } from '@/features/painel/PainelEngenheiroPage';
+
+// Code-splitting por rota (mantém Leaflet, catálogo e ficha fora do bundle inicial de login)
+const ProjetosAdminPage = lazy(() =>
+  import('@/features/admin-projetos/ProjetosAdminPage').then((m) => ({
+    default: m.ProjetosAdminPage,
+  })),
+);
+const ProjetoFormPage = lazy(() =>
+  import('@/features/admin-projetos/ProjetoFormPage').then((m) => ({
+    default: m.ProjetoFormPage,
+  })),
+);
+const EquipamentosPage = lazy(() =>
+  import('@/features/admin-equipamentos/EquipamentosPage').then((m) => ({
+    default: m.EquipamentosPage,
+  })),
+);
+const PainelEngenheiroPage = lazy(() =>
+  import('@/features/painel/PainelEngenheiroPage').then((m) => ({
+    default: m.PainelEngenheiroPage,
+  })),
+);
+const FichaProjetoPage = lazy(() =>
+  import('@/features/ficha/FichaProjetoPage').then((m) => ({
+    default: m.FichaProjetoPage,
+  })),
+);
+
+function CarregandoPagina() {
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-12">
+      <SkeletonBloco linhas={4} />
+    </div>
+  );
+}
+
+function ComSuspense({ children }: { children: ReactNode }) {
+  return <Suspense fallback={<CarregandoPagina />}>{children}</Suspense>;
+}
 
 function RedirecionarRaiz() {
   const { sessao, carregando } = useAuth();
@@ -55,7 +90,9 @@ const router = createBrowserRouter([
         path: '/admin',
         element: (
           <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
-            <ProjetosAdminPage />
+            <ComSuspense>
+              <ProjetosAdminPage />
+            </ComSuspense>
           </RotaProtegida>
         ),
       },
@@ -63,7 +100,9 @@ const router = createBrowserRouter([
         path: '/admin/projetos/novo',
         element: (
           <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
-            <ProjetoFormPage />
+            <ComSuspense>
+              <ProjetoFormPage />
+            </ComSuspense>
           </RotaProtegida>
         ),
       },
@@ -71,7 +110,9 @@ const router = createBrowserRouter([
         path: '/admin/projetos/:id',
         element: (
           <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
-            <ProjetoFormPage />
+            <ComSuspense>
+              <ProjetoFormPage />
+            </ComSuspense>
           </RotaProtegida>
         ),
       },
@@ -79,7 +120,9 @@ const router = createBrowserRouter([
         path: '/admin/equipamentos',
         element: (
           <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
-            <EquipamentosPage />
+            <ComSuspense>
+              <EquipamentosPage />
+            </ComSuspense>
           </RotaProtegida>
         ),
       },
@@ -92,7 +135,9 @@ const router = createBrowserRouter([
             papeisPermitidos={['engenheiro', 'admin']}
             redirecionarPara="/entrar"
           >
-            <PainelEngenheiroPage />
+            <ComSuspense>
+              <PainelEngenheiroPage />
+            </ComSuspense>
           </RotaProtegida>
         ),
       },
@@ -103,7 +148,9 @@ const router = createBrowserRouter([
             papeisPermitidos={['engenheiro', 'admin']}
             redirecionarPara="/entrar"
           >
-            <FichaProjetoPage />
+            <ComSuspense>
+              <FichaProjetoPage />
+            </ComSuspense>
           </RotaProtegida>
         ),
       },
