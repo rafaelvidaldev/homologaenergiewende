@@ -50,7 +50,7 @@ import {
   type TipoEquipamento,
 } from '@/domain/types';
 import { queryKeys } from '@/lib/queryKeys';
-import { obterUrlAssinada } from '@/services/anexos';
+import { ACCEPT_ANEXOS, obterUrlAssinada } from '@/services/anexos';
 import {
   adicionarAnexoProjeto,
   atualizarHomologacao,
@@ -906,7 +906,7 @@ export function FichaProjetoPage() {
                       id="upload-engenharia"
                       type="file"
                       multiple
-                      accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,application/pdf,image/*"
+                      accept={ACCEPT_ANEXOS}
                       className="sr-only"
                       disabled={enviandoAnexo}
                       onChange={(e) => {

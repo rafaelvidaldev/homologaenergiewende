@@ -70,6 +70,7 @@ import {
   type AnexoOfflineFila,
 } from '@/lib/rascunhoLocal';
 import { useStatusConexao } from '@/lib/useStatusConexao';
+import { ACCEPT_ANEXOS } from '@/services/anexos';
 import { gerarSnapshotEquipamento, listarEquipamentos } from '@/services/equipamentos';
 import {
   adicionarAnexoProjeto,
@@ -1947,7 +1948,7 @@ export function ProjetoFormPage() {
         <Bloco
           id="secao-anexos"
           titulo="6. Anexos"
-          subtitulo="Aceita PDF, JPG, PNG, WEBP e HEIC. Fotos tiradas em campo sem internet ficam salvas no aparelho até a sincronização."
+          subtitulo="Aceita PDF, XLSX, XLS, CSV, JPG, PNG, WEBP e HEIC até 10 MB por arquivo. Fotos tiradas em campo sem internet ficam salvas no aparelho até a sincronização."
         >
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -1976,7 +1977,7 @@ export function ProjetoFormPage() {
                   id="upload-anexo-arquivo"
                   type="file"
                   multiple
-                  accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,application/pdf,image/*"
+                  accept={ACCEPT_ANEXOS}
                   className="sr-only"
                   disabled={enviandoAnexo}
                   onChange={(e) => {

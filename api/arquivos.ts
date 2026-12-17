@@ -8,15 +8,33 @@ import {
 import { getPool } from './_lib/db.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // 4 MB
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+
 const MIME_PERMITIDOS = new Set([
   'application/pdf',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-excel',
+  'text/csv',
   'image/jpeg',
   'image/png',
   'image/webp',
   'image/heic',
   'image/heif',
 ]);
+
+const EXTENSOES_PERMITIDAS = new Set([
+  'pdf',
+  'xlsx',
+  'xls',
+  'csv',
+  'jpg',
+  'jpeg',
+  'png',
+  'webp',
+  'heic',
+  'heif',
+]);
+
 const CATEGORIAS_ENGENHARIA = new Set([
   'art',
   'diagrama_unifilar',
@@ -37,6 +55,25 @@ function sanitizarNome(nome: string): string {
     .replace(/^-|-$/g, '')
     .slice(0, 80);
   return ext ? `${base || 'arquivo'}.${ext}` : base || 'arquivo';
+}
+
+function resolverMimePermitido(mimeType: string, nomeOriginal: string): string | null {
+  const limpo = mimeType.trim().toLowerCase();
+  const ext = nomeOriginal.split('.').pop()?.toLowerCase() ?? '';
+
+  if (MIME_PERMITIDOS.has(limpo)) return limpo;
+  if (!EXTENSOES_PERMITIDAS.has(ext)) return null;
+
+  if (ext === 'xlsx') return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  if (ext === 'xls') return 'application/vnd.ms-excel';
+  if (ext === 'csv') return 'text/csv';
+  if (ext === 'pdf') return 'application/pdf';
+  if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+  if (ext === 'png') return 'image/png';
+  if (ext === 'webp') return 'image/webp';
+  if (ext === 'heic') return 'image/heic';
+  if (ext === 'heif') return 'image/heif';
+  return null;
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -82,9 +119,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       res.setHeader('Content-Type', arquivo.mime_type);
+      res.setHeader('Content-Length', String(arquivo.dados.length));
       res.setHeader('Cache-Control', 'private, max-age=300');
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      return res.status(200).send(arquivo.dados);
+      res.statusCode = 200;
+
+      // Envia em blocos para suportar arquivos até 10 MB com fluidez
+      const chunkSize = 512 * 1024;
+      for (let offset = 0; offset < arquivo.dados.length; offset += chunkSize) {
+        res.write(arquivo.dados.subarray(offset, offset + chunkSize));
+      }
+      res.end();
+      return;
     }
 
     const sessao = obterSessaoRequest(req);
@@ -93,7 +139,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // ------------------------------------------------------------------------
-    // POST: gerar URL assinada ou fazer upload de arquivo
+    // POST: assinar URL, upload direto (<= 2.5 MB) ou upload em chunks (até 10 MB)
     // ------------------------------------------------------------------------
     if (req.method === 'POST') {
       const body = (req.body ?? {}) as Record<string, unknown>;
@@ -123,15 +169,149 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
       }
 
+      // --- Upload em chunks (suporta até 10 MB sem estourar o limite de 4.5 MB por request da Vercel) ---
+      if (action === 'iniciar_upload_chunk') {
+        const destino = String(body.destino ?? '');
+        const nomeOriginal = String(body.nomeOriginal ?? 'arquivo');
+        const mimeInformado = String(body.mimeType ?? '');
+        const tamanhoTotal = Number(body.tamanhoTotal ?? 0);
+
+        if (!Number.isFinite(tamanhoTotal) || tamanhoTotal <= 0 || tamanhoTotal > MAX_UPLOAD_BYTES) {
+          return res.status(413).json({ error: 'O arquivo excede o limite máximo de 10 MB.' });
+        }
+
+        let path = '';
+        let mimeFinal = '';
+
+        if (destino === 'equipamento') {
+          if (sessao.papel !== 'admin') {
+            return res.status(403).json({ error: 'Sem permissão para catálogo.' });
+          }
+          const equipamentoId = String(body.equipamentoId ?? '');
+          const tipoArquivo = String(body.tipoArquivo ?? '');
+          if (
+            !UUID_REGEX.test(equipamentoId) ||
+            (tipoArquivo !== 'datasheet' && tipoArquivo !== 'certificado')
+          ) {
+            return res.status(400).json({ error: 'Parâmetros inválidos.' });
+          }
+          const mimeResolvido = resolverMimePermitido(mimeInformado, nomeOriginal);
+          if (mimeResolvido !== 'application/pdf') {
+            return res.status(400).json({ error: 'Apenas PDF é aceito no catálogo.' });
+          }
+          mimeFinal = mimeResolvido;
+          path = `equipamentos/${equipamentoId}/${tipoArquivo}/${crypto.randomUUID()}-${sanitizarNome(nomeOriginal)}`;
+        } else if (destino === 'anexo') {
+          const projetoId = String(body.projetoId ?? '');
+          const categoria = String(body.categoria ?? '');
+          if (!UUID_REGEX.test(projetoId) || !categoria) {
+            return res.status(400).json({ error: 'Projeto ou categoria inválidos.' });
+          }
+          const mimeResolvido = resolverMimePermitido(mimeInformado, nomeOriginal);
+          if (!mimeResolvido) {
+            return res.status(400).json({
+              error: 'Formato não aceito. Envie PDF, XLSX, XLS, CSV, JPG, PNG, WEBP ou HEIC.',
+            });
+          }
+          if (sessao.papel === 'engenheiro') {
+            if (!CATEGORIAS_ENGENHARIA.has(categoria)) {
+              return res.status(403).json({
+                error: 'Engenheiro só pode enviar documentos nas categorias da engenharia.',
+              });
+            }
+            const proj = await pool.query('select status from public.projetos where id = $1', [
+              projetoId,
+            ]);
+            if (!proj.rows[0] || proj.rows[0].status === 'rascunho') {
+              return res.status(403).json({ error: 'Projeto indisponível para upload.' });
+            }
+          }
+          mimeFinal = mimeResolvido;
+          path = `projetos/${projetoId}/${categoria}/${crypto.randomUUID()}-${sanitizarNome(nomeOriginal)}`;
+        } else {
+          return res.status(400).json({ error: 'Destino de upload inválido.' });
+        }
+
+        await pool.query(
+          `insert into public.arquivos_binarios (path, mime_type, tamanho_bytes, dados)
+           values ($1, $2, 0, ''::bytea)`,
+          [path, mimeFinal],
+        );
+
+        return res.status(201).json({ path, mimeType: mimeFinal });
+      }
+
+      if (action === 'enviar_chunk') {
+        const path = String(body.path ?? '');
+        const chunkBase64 = String(body.chunkBase64 ?? '');
+        if (!path || !chunkBase64) {
+          return res.status(400).json({ error: 'Chunk inválido.' });
+        }
+
+        const chunkBuffer = Buffer.from(chunkBase64, 'base64');
+        const upd = await pool.query<{ tamanho_bytes: number }>(
+          `update public.arquivos_binarios
+           set dados = dados || $1,
+               tamanho_bytes = octet_length(dados || $1)
+           where path = $2
+           returning tamanho_bytes`,
+          [chunkBuffer, path],
+        );
+
+        const novoTamanho = upd.rows[0]?.tamanho_bytes;
+        if (novoTamanho == null) {
+          return res.status(404).json({ error: 'Sessão de upload não encontrada.' });
+        }
+        if (novoTamanho > MAX_UPLOAD_BYTES) {
+          await pool.query('delete from public.arquivos_binarios where path = $1', [path]);
+          return res.status(413).json({ error: 'O arquivo excede o limite máximo de 10 MB.' });
+        }
+
+        return res.status(200).json({ ok: true, tamanhoBytes: novoTamanho });
+      }
+
+      if (action === 'finalizar_upload_anexo') {
+        const path = String(body.path ?? '');
+        const projetoId = String(body.projetoId ?? '');
+        const categoria = String(body.categoria ?? '');
+        const nomeOriginal = String(body.nomeOriginal ?? 'anexo');
+
+        if (!path || !UUID_REGEX.test(projetoId) || !categoria) {
+          return res.status(400).json({ error: 'Dados incompletos para finalizar anexo.' });
+        }
+
+        const arqRes = await pool.query<{ mime_type: string; tamanho_bytes: number }>(
+          'select mime_type, tamanho_bytes from public.arquivos_binarios where path = $1',
+          [path],
+        );
+        const arq = arqRes.rows[0];
+        if (!arq) {
+          return res.status(404).json({ error: 'Arquivo não encontrado para finalizar.' });
+        }
+
+        const insertRes = await pool.query(
+          `insert into public.projeto_anexos (
+            projeto_id, categoria, nome_original, path, tamanho_bytes, mime_type, enviado_por_papel
+          ) values ($1, $2, $3, $4, $5, $6, $7)
+          returning *`,
+          [projetoId, categoria, nomeOriginal, path, arq.tamanho_bytes, arq.mime_type, sessao.papel],
+        );
+
+        return res.status(201).json(insertRes.rows[0]);
+      }
+
+      // --- Upload direto (arquivos menores) ---
       if (action === 'upload_equipamento') {
         if (sessao.papel !== 'admin') {
-          return res.status(403).json({ error: 'Apenas administradores podem enviar arquivos de catálogo.' });
+          return res.status(403).json({
+            error: 'Apenas administradores podem enviar arquivos de catálogo.',
+          });
         }
 
         const equipamentoId = String(body.equipamentoId ?? '');
         const tipoArquivo = String(body.tipoArquivo ?? '');
         const nomeOriginal = String(body.nomeOriginal ?? 'documento.pdf');
-        const mimeType = String(body.mimeType ?? 'application/pdf');
+        const mimeInformado = String(body.mimeType ?? 'application/pdf');
         const conteudoBase64 = String(body.conteudoBase64 ?? '');
 
         if (
@@ -141,13 +321,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           return res.status(400).json({ error: 'Parâmetros de upload inválidos.' });
         }
 
-        if (mimeType !== 'application/pdf') {
+        const mimeFinal = resolverMimePermitido(mimeInformado, nomeOriginal);
+        if (mimeFinal !== 'application/pdf') {
           return res.status(400).json({ error: 'Apenas arquivos PDF são aceitos no catálogo.' });
         }
 
         const buffer = Buffer.from(conteudoBase64, 'base64');
         if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
-          return res.status(413).json({ error: 'Arquivo excede o limite de 4 MB.' });
+          return res.status(413).json({ error: 'Arquivo excede o limite máximo de 10 MB.' });
         }
 
         const path = `equipamentos/${equipamentoId}/${tipoArquivo}/${crypto.randomUUID()}-${sanitizarNome(nomeOriginal)}`;
@@ -155,7 +336,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         await pool.query(
           `insert into public.arquivos_binarios (path, mime_type, tamanho_bytes, dados)
            values ($1, $2, $3, $4)`,
-          [path, mimeType, buffer.length, buffer],
+          [path, mimeFinal, buffer.length, buffer],
         );
 
         return res.status(201).json({ path });
@@ -165,16 +346,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const projetoId = String(body.projetoId ?? '');
         const categoria = String(body.categoria ?? '');
         const nomeOriginal = String(body.nomeOriginal ?? 'anexo');
-        const mimeType = String(body.mimeType ?? 'application/octet-stream');
+        const mimeInformado = String(body.mimeType ?? '');
         const conteudoBase64 = String(body.conteudoBase64 ?? '');
 
         if (!UUID_REGEX.test(projetoId) || !categoria || !conteudoBase64) {
           return res.status(400).json({ error: 'Dados do anexo incompletos ou inválidos.' });
         }
 
-        if (!MIME_PERMITIDOS.has(mimeType)) {
+        const mimeFinal = resolverMimePermitido(mimeInformado, nomeOriginal);
+        if (!mimeFinal) {
           return res.status(400).json({
-            error: 'Formato não aceito. Envie PDF, JPG, PNG, WEBP ou HEIC.',
+            error: 'Formato não aceito. Envie PDF, XLSX, XLS, CSV, JPG, PNG, WEBP ou HEIC.',
           });
         }
 
@@ -194,7 +376,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         const buffer = Buffer.from(conteudoBase64, 'base64');
         if (buffer.length === 0 || buffer.length > MAX_UPLOAD_BYTES) {
-          return res.status(413).json({ error: 'Arquivo excede o limite de 4 MB.' });
+          return res.status(413).json({ error: 'Arquivo excede o limite máximo de 10 MB.' });
         }
 
         const path = `projetos/${projetoId}/${categoria}/${crypto.randomUUID()}-${sanitizarNome(nomeOriginal)}`;
@@ -205,7 +387,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           await client.query(
             `insert into public.arquivos_binarios (path, mime_type, tamanho_bytes, dados)
              values ($1, $2, $3, $4)`,
-            [path, mimeType, buffer.length, buffer],
+            [path, mimeFinal, buffer.length, buffer],
           );
 
           const insertRes = await client.query(
@@ -213,7 +395,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               projeto_id, categoria, nome_original, path, tamanho_bytes, mime_type, enviado_por_papel
             ) values ($1, $2, $3, $4, $5, $6, $7)
             returning *`,
-            [projetoId, categoria, nomeOriginal, path, buffer.length, mimeType, sessao.papel],
+            [projetoId, categoria, nomeOriginal, path, buffer.length, mimeFinal, sessao.papel],
           );
           await client.query('commit');
           return res.status(201).json(insertRes.rows[0]);

@@ -1,10 +1,18 @@
+import type { CategoriaAnexo, ProjetoAnexo } from '@/domain/types';
 import { apiRequest } from '@/lib/api';
 
-// Limite compatível com payload serverless da Vercel (4 MB por arquivo)
-export const MAX_TAMANHO_ARQUIVO_BYTES = 4 * 1024 * 1024;
+export const MAX_TAMANHO_ARQUIVO_BYTES = 10 * 1024 * 1024; // 10 MB
+const LIMITE_UPLOAD_DIRETO_BYTES = 2.5 * 1024 * 1024; // acima de 2,5 MB envia em chunks de 2 MB
+const TAMANHO_CHUNK_BYTES = 2 * 1024 * 1024;
+
+export const ACCEPT_ANEXOS =
+  '.pdf,.xlsx,.xls,.csv,.jpg,.jpeg,.png,.webp,.heic,.heif,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv,image/*';
 
 const MIME_PERMITIDOS = new Set([
   'application/pdf',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'application/vnd.ms-excel',
+  'text/csv',
   'image/jpeg',
   'image/png',
   'image/webp',
@@ -12,7 +20,18 @@ const MIME_PERMITIDOS = new Set([
   'image/heif',
 ]);
 
-const EXTENSOES_PERMITIDAS = new Set(['pdf', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif']);
+const EXTENSOES_PERMITIDAS = new Set([
+  'pdf',
+  'xlsx',
+  'xls',
+  'csv',
+  'jpg',
+  'jpeg',
+  'png',
+  'webp',
+  'heic',
+  'heif',
+]);
 
 export function sanitizarNomeArquivo(nome: string): string {
   const semAcento = nome.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -32,7 +51,7 @@ export function sanitizarNomeArquivo(nome: string): string {
 
 export function validarArquivoUpload(file: File, apenasPdf = false): void {
   if (file.size > MAX_TAMANHO_ARQUIVO_BYTES) {
-    throw new Error('O arquivo excede o limite de 4 MB por envio.');
+    throw new Error('O arquivo excede o limite máximo de 10 MB.');
   }
 
   const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
@@ -49,7 +68,7 @@ export function validarArquivoUpload(file: File, apenasPdf = false): void {
   const extOk = EXTENSOES_PERMITIDAS.has(ext);
 
   if (!mimeOk && !extOk) {
-    throw new Error('Formato não aceito. Envie PDF, JPG, PNG, WEBP ou HEIC.');
+    throw new Error('Formato não aceito. Envie PDF, XLSX, XLS, CSV, JPG, PNG, WEBP ou HEIC.');
   }
 }
 
@@ -59,7 +78,7 @@ export function ehImagemMime(mimeType: string, nomeArquivo = ''): boolean {
   return ['jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'].includes(ext);
 }
 
-export function arquivoParaBase64(file: File): Promise<string> {
+export function blobParaBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -68,8 +87,27 @@ export function arquivoParaBase64(file: File): Promise<string> {
       resolve(idx >= 0 ? res.slice(idx + 1) : res);
     };
     reader.onerror = () => reject(new Error('Falha ao ler arquivo selecionado.'));
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(blob);
   });
+}
+
+export function arquivoParaBase64(file: File): Promise<string> {
+  return blobParaBase64(file);
+}
+
+async function enviarChunksParaPath(path: string, file: File): Promise<void> {
+  for (let offset = 0; offset < file.size; offset += TAMANHO_CHUNK_BYTES) {
+    const slice = file.slice(offset, offset + TAMANHO_CHUNK_BYTES);
+    const chunkBase64 = await blobParaBase64(slice);
+    await apiRequest('/api/arquivos', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'enviar_chunk',
+        path,
+        chunkBase64,
+      }),
+    });
+  }
 }
 
 export async function uploadArquivoEquipamento(
@@ -78,21 +116,87 @@ export async function uploadArquivoEquipamento(
   file: File,
 ): Promise<string> {
   validarArquivoUpload(file, true);
-  const conteudoBase64 = await arquivoParaBase64(file);
 
-  const data = await apiRequest<{ path: string }>('/api/arquivos', {
+  if (file.size <= LIMITE_UPLOAD_DIRETO_BYTES) {
+    const conteudoBase64 = await arquivoParaBase64(file);
+    const data = await apiRequest<{ path: string }>('/api/arquivos', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'upload_equipamento',
+        equipamentoId,
+        tipoArquivo,
+        nomeOriginal: file.name,
+        mimeType: file.type || 'application/pdf',
+        conteudoBase64,
+      }),
+    });
+    return data.path;
+  }
+
+  const inicio = await apiRequest<{ path: string }>('/api/arquivos', {
     method: 'POST',
     body: JSON.stringify({
-      action: 'upload_equipamento',
+      action: 'iniciar_upload_chunk',
+      destino: 'equipamento',
       equipamentoId,
       tipoArquivo,
       nomeOriginal: file.name,
       mimeType: file.type || 'application/pdf',
-      conteudoBase64,
+      tamanhoTotal: file.size,
     }),
   });
 
-  return data.path;
+  await enviarChunksParaPath(inicio.path, file);
+  return inicio.path;
+}
+
+export async function uploadAnexoProjeto(
+  projetoId: string,
+  categoria: CategoriaAnexo,
+  file: File,
+): Promise<ProjetoAnexo> {
+  validarArquivoUpload(file, false);
+
+  if (file.size <= LIMITE_UPLOAD_DIRETO_BYTES) {
+    const conteudoBase64 = await arquivoParaBase64(file);
+    return apiRequest<ProjetoAnexo>('/api/arquivos', {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'upload_anexo',
+        projetoId,
+        categoria,
+        nomeOriginal: file.name,
+        mimeType: file.type || '',
+        conteudoBase64,
+      }),
+    });
+  }
+
+  const inicio = await apiRequest<{ path: string }>('/api/arquivos', {
+    method: 'POST',
+    body: JSON.stringify({
+      action: 'iniciar_upload_chunk',
+      destino: 'anexo',
+      projetoId,
+      categoria,
+      nomeOriginal: file.name,
+      mimeType: file.type || '',
+      tamanhoTotal: file.size,
+    }),
+  });
+
+  await enviarChunksParaPath(inicio.path, file);
+
+  return apiRequest<ProjetoAnexo>('/api/arquivos', {
+    method: 'POST',
+    body: JSON.stringify({
+      action: 'finalizar_upload_anexo',
+      path: inicio.path,
+      projetoId,
+      categoria,
+      nomeOriginal: file.name,
+    }),
+  });
 }
 
 export async function obterUrlAssinada(path: string): Promise<string> {

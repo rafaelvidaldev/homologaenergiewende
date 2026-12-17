@@ -20,7 +20,7 @@ import type {
 import { apiRequest } from '@/lib/api';
 import { obterEnv } from '@/lib/env';
 import type { FiltroProjetos } from '@/lib/queryKeys';
-import { arquivoParaBase64, validarArquivoUpload } from './anexos';
+import { uploadAnexoProjeto } from './anexos';
 
 export interface ProjetoResumoLista extends Projeto {
   potenciaModulosKwp: number;
@@ -181,20 +181,7 @@ export async function adicionarAnexoProjeto(
   _papel: Papel,
 ): Promise<ProjetoAnexo> {
   void _papel;
-  validarArquivoUpload(file, false);
-  const conteudoBase64 = await arquivoParaBase64(file);
-
-  return apiRequest<ProjetoAnexo>('/api/arquivos', {
-    method: 'POST',
-    body: JSON.stringify({
-      action: 'upload_anexo',
-      projetoId,
-      categoria,
-      nomeOriginal: file.name,
-      mimeType: file.type || 'application/octet-stream',
-      conteudoBase64,
-    }),
-  });
+  return uploadAnexoProjeto(projetoId, categoria, file);
 }
 
 export async function excluirAnexoProjeto(anexo: ProjetoAnexo): Promise<void> {
