@@ -31,6 +31,7 @@ async function main() {
   const arquivos = [
     'db/schema.sql',
     'db/migration_0002_melhorias_engenharia.sql',
+    'db/migration_0003_checklist_engenharia.sql',
   ];
 
   const client = new Client({

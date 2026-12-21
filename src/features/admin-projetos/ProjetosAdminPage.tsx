@@ -11,6 +11,7 @@ import {
   LABEL_CLASSIFICACAO_UC,
   LABEL_STATUS_HOMOLOGACAO,
 } from '@/domain/formatadores';
+import { calcularSlaProjeto } from '@/domain/sla';
 import type { ClassificacaoUc, StatusHomologacao } from '@/domain/types';
 import { queryKeys } from '@/lib/queryKeys';
 import {
@@ -483,6 +484,7 @@ export function ProjetosAdminPage() {
             {projetosFiltrados.map((projeto) => {
               const atualizadoEng = foiAtualizadoPeloEngenheiro(projeto);
               const temRevisaoLocal = revisoesLocaisPorProjetoId.has(projeto.id);
+              const sla = calcularSlaProjeto(projeto);
 
               return (
                 <Link
@@ -508,8 +510,16 @@ export function ProjetosAdminPage() {
                     </div>
                   </div>
 
-                  {(atualizadoEng || temRevisaoLocal || projeto.editado_apos_envio) && (
+                  {(atualizadoEng || temRevisaoLocal || projeto.editado_apos_envio || sla) && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
+                      {sla && (
+                        <SeloDestaque
+                          texto={sla.texto}
+                          variante={
+                            sla.nivel === 'critico' || sla.nivel === 'atencao' ? 'novo' : 'neutro'
+                          }
+                        />
+                      )}
                       {atualizadoEng && (
                         <SeloDestaque texto="Atualizado pelo engenheiro" variante="atualizado" />
                       )}

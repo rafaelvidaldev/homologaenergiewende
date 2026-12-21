@@ -5,12 +5,15 @@ import {
   AlertTriangle,
   ArrowLeft,
   Check,
+  CheckSquare,
   Copy,
   Download,
   ExternalLink,
   FileText,
+  MessageCircle,
   Pencil,
   Printer,
+  Square,
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -41,10 +44,13 @@ import {
   normalizarDataIso,
 } from '@/domain/formatadores';
 import { converterLatLngParaUtm, formatarUtmCompleto } from '@/domain/utm';
+import { CORES_DEMARCACAO } from '@/domain/geometria';
 import { calcularPotencias } from '@/domain/potencias';
+import { calcularSlaProjeto } from '@/domain/sla';
 import {
   CATEGORIAS_ANEXO_ENGENHARIA,
   type CategoriaAnexoEngenharia,
+  type ChecklistEngenheiro,
   type ProjetoItem,
   type StatusHomologacao,
   type TipoEquipamento,
@@ -53,9 +59,11 @@ import { queryKeys } from '@/lib/queryKeys';
 import { ACCEPT_ANEXOS, obterUrlAssinada } from '@/services/anexos';
 import {
   adicionarAnexoProjeto,
+  atualizarChecklistEngenheiro,
   atualizarHomologacao,
   confirmarRevisoesEngenheiro,
   marcarVisto,
+  montarLinkWhatsAppEnergieWende,
   obterProjetoDetalhe,
 } from '@/services/projetos';
 import { AnexoCard } from '@/components/ui/AnexoCard';
@@ -87,6 +95,17 @@ const STATUS_ENGENHARIA: Exclude<StatusHomologacao, 'rascunho'>[] = [
   'vistoria',
   'ligado',
   'cancelado',
+];
+
+const ITENS_CHECKLIST_ENGENHARIA: {
+  chave: keyof ChecklistEngenheiro;
+  label: string;
+}[] = [
+  { chave: 'fatura_conferida', label: 'Fatura da Celesc e nº da UC conferidos' },
+  { chave: 'coordenadas_conferidas', label: 'Coordenadas geográficas / UTM conferidas no mapa' },
+  { chave: 'art_emitida', label: 'ART emitida e anexada' },
+  { chave: 'diagrama_pronto', label: 'Diagrama unifilar e memorial prontos' },
+  { chave: 'protocolado_celesc', label: 'Processo protocolado no portal da Celesc' },
 ];
 
 function BotaoCopiarBloco({ texto, rotulo = 'Copiar bloco' }: { texto: string; rotulo?: string }) {
@@ -133,11 +152,13 @@ export function FichaProjetoPage() {
   const [categoriaEng, setCategoriaEng] = useState<CategoriaAnexoEngenharia>('art');
   const [enviandoAnexo, setEnviandoAnexo] = useState(false);
 
-  // Progresso do .zip e feedback de cópia rápida
+  // Progresso do .zip, checklist e feedback de cópia rápida
   const [progressoZip, setProgressoZip] = useState<ProgressoZip | null>(null);
   const [zipConcluido, setZipConcluido] = useState(false);
   const [copiadoLoc, setCopiadoLoc] = useState<string | null>(null);
   const [confirmandoRevisao, setConfirmandoRevisao] = useState(false);
+  const [checklist, setChecklist] = useState<ChecklistEngenheiro>({});
+  const [salvandoChecklist, setSalvandoChecklist] = useState(false);
 
   useEffect(() => {
     if (!id || !detalhe) return;
@@ -149,6 +170,7 @@ export function FichaProjetoPage() {
     setPendencia(p.pendencia ?? '');
     setProtocolo(p.protocolo_celesc ?? '');
     setDataProtocolo(normalizarDataIso(p.data_protocolo));
+    setChecklist(p.checklist_engenharia ?? {});
 
     void marcarVisto(id).then(() => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
@@ -313,6 +335,29 @@ export function FichaProjetoPage() {
     }
   }
 
+  async function handleToggleChecklist(chave: keyof ChecklistEngenheiro) {
+    if (!id || salvandoChecklist) return;
+    const proximo: ChecklistEngenheiro = {
+      ...checklist,
+      [chave]: !checklist[chave],
+    };
+    setChecklist(proximo);
+    setSalvandoChecklist(true);
+    try {
+      await atualizarChecklistEngenheiro(id, proximo);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projetos.detalhe(id) });
+    } catch {
+      setChecklist(checklist);
+      toast.error('Não foi possível salvar o checklist.');
+    } finally {
+      setSalvandoChecklist(false);
+    }
+  }
+
+  const slaProjeto = calcularSlaProjeto(projeto);
+  const linkWhatsAppEnergieWende = montarLinkWhatsAppEnergieWende(projeto);
+  const checklistConcluidos = ITENS_CHECKLIST_ENGENHARIA.filter((i) => Boolean(checklist[i.chave])).length;
+
   function renderTabelaEquipamentos(tipo: TipoEquipamento, titulo: string) {
     const lista = itens.filter((i: ProjetoItem) => i.snapshot.tipo === tipo);
     if (lista.length === 0) return null;
@@ -413,17 +458,29 @@ export function FichaProjetoPage() {
   return (
     <LayoutEngenheiro>
       <div className="space-y-6">
-        {/* Cabeçalho exclusivo de impressão A4 */}
-        <div className="hidden border-b border-linha pb-3 print:flex print:items-center print:justify-between">
-          <div>
-            <p className="text-lg font-bold text-azul">
-              Homologa EnergieWende — {projeto.codigo}
-            </p>
-            <p className="text-xs text-texto/75">
-              {projeto.nome} · {projeto.cidade}/{projeto.uf}
-            </p>
+        {/* Cabeçalho institucional exclusivo de impressão A4 */}
+        <div className="hidden border-b-2 border-azul pb-4 print:flex print:items-center print:justify-between">
+          <div className="flex items-center gap-4">
+            <img
+              src="/logo-energiewende.png"
+              alt="EnergieWende"
+              className="h-9 w-auto"
+            />
+            <div className="border-l border-linha pl-4">
+              <p className="text-base font-bold text-azul">
+                Ficha Técnica de Homologação — {projeto.codigo}
+              </p>
+              <p className="text-xs text-texto/80">
+                {projeto.nome} · {projeto.cidade}/{projeto.uf} · Status:{' '}
+                <strong>{LABEL_STATUS_HOMOLOGACAO[projeto.status]}</strong>
+                {projeto.versao && projeto.versao > 1 ? ` · Versão v${projeto.versao}` : ''}
+              </p>
+            </div>
           </div>
-          <p className="text-xs text-texto/75">Impresso em {formatarData(new Date())}</p>
+          <div className="text-right text-[11px] text-texto/75">
+            <p>Impresso em {formatarData(new Date())}</p>
+            {projeto.enviado_em && <p>Enviado em {formatarData(projeto.enviado_em)}</p>}
+          </div>
         </div>
 
         {/* Topo interativo */}
@@ -444,6 +501,16 @@ export function FichaProjetoPage() {
                 <SeloDestaque
                   texto={`Editado após o envio (v${projeto.versao ?? 1})`}
                   variante="novo"
+                />
+              )}
+              {slaProjeto && (
+                <SeloDestaque
+                  texto={slaProjeto.texto}
+                  variante={
+                    slaProjeto.nivel === 'critico' || slaProjeto.nivel === 'atencao'
+                      ? 'novo'
+                      : 'neutro'
+                  }
                 />
               )}
             </div>
@@ -693,6 +760,26 @@ export function FichaProjetoPage() {
                   longitude={Number(projeto.longitude)}
                   demarcacoes={projeto.demarcacoes ?? []}
                 />
+              )}
+
+              {/* Resumo de demarcações exclusivo para impressão A4 */}
+              {projeto.demarcacoes && projeto.demarcacoes.length > 0 && (
+                <div className="mt-3 hidden rounded-[10px] border border-linha p-3 text-xs print:block">
+                  <p className="font-bold text-azul">
+                    Demarcações registradas no mapa ({projeto.demarcacoes.length})
+                  </p>
+                  <ul className="mt-1.5 space-y-1">
+                    {projeto.demarcacoes.map((d) => (
+                      <li key={d.id}>
+                        <strong>{d.rotulo}</strong> ({CORES_DEMARCACAO[d.categoria].label})
+                        {d.areaM2 != null ? ` — Área: ${formatarNumero(d.areaM2, 2)} m²` : ''}
+                        {d.distanciaM != null
+                          ? ` — Distância: ${formatarNumero(d.distanciaM, 2)} m`
+                          : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </div>
           </Bloco>
@@ -947,6 +1034,54 @@ export function FichaProjetoPage() {
             )}
           </Bloco>
 
+          {/* Checklist de conferência da engenharia */}
+          <Bloco
+            titulo="Checklist de conferência da engenharia"
+            subtitulo={`${checklistConcluidos} de ${ITENS_CHECKLIST_ENGENHARIA.length} itens concluídos`}
+            className="no-print lg:col-span-2"
+          >
+            <div className="space-y-3">
+              <div className="h-2 w-full overflow-hidden rounded-full bg-nevoa">
+                <div
+                  className="h-full bg-azul transition-[width] duration-250 ease-out"
+                  style={{
+                    width: `${Math.round(
+                      (checklistConcluidos / ITENS_CHECKLIST_ENGENHARIA.length) * 100,
+                    )}%`,
+                  }}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                {ITENS_CHECKLIST_ENGENHARIA.map((item) => {
+                  const marcado = Boolean(checklist[item.chave]);
+                  return (
+                    <button
+                      key={item.chave}
+                      type="button"
+                      disabled={salvandoChecklist}
+                      onClick={() => void handleToggleChecklist(item.chave)}
+                      className={`flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-[12px] border px-3.5 py-2 text-left text-xs font-semibold transition-colors ${
+                        marcado
+                          ? 'border-azul/30 bg-azul/5 text-azul'
+                          : 'border-[var(--color-borda-sutil)] bg-white text-texto hover:bg-nevoa'
+                      }`}
+                    >
+                      {marcado ? (
+                        <CheckSquare className="h-4 w-4 shrink-0 text-azul" />
+                      ) : (
+                        <Square className="h-4 w-4 shrink-0 text-texto/45" />
+                      )}
+                      <span className={marcado ? 'line-through opacity-80' : ''}>
+                        {item.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </Bloco>
+
           {/* 9. Status da homologação */}
           <Bloco
             titulo="9. Status da homologação"
@@ -1016,9 +1151,20 @@ export function FichaProjetoPage() {
                   placeholder="Observação opcional sobre o andamento..."
                 />
 
-                <Botao type="submit" carregando={salvandoStatus}>
-                  Salvar status
-                </Botao>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Botao type="submit" carregando={salvandoStatus}>
+                    Salvar status
+                  </Botao>
+                  <a
+                    href={linkWhatsAppEnergieWende}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[42px] items-center gap-2 rounded-[12px] border border-azul bg-white px-4 py-2 text-sm font-semibold text-azul hover:bg-nevoa"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    Avisar EnergieWende no WhatsApp
+                  </a>
+                </div>
               </form>
 
               <div>
@@ -1056,6 +1202,16 @@ export function FichaProjetoPage() {
             </div>
           </Bloco>
         </div>
+        {/* Rodapé institucional exclusivo de impressão A4 */}
+        <footer className="mt-6 hidden border-t border-linha pt-3 text-center text-[10px] text-texto/75 print:block">
+          <p>
+            <strong>EnergieWende — Eletrovan Ltda.</strong> · Videira/SC · (49) 3566-2831 · Dados
+            pessoais de uso exclusivo para homologação na Celesc (LGPD).
+          </p>
+          <p className="mt-0.5">
+            Homologa EnergieWende · Desenvolvido por ApexCode (www.apexcode.dev.br)
+          </p>
+        </footer>
       </div>
     </LayoutEngenheiro>
   );

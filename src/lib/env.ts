@@ -6,6 +6,11 @@ export const envSchema = z.object({
     .regex(/^\d{10,15}$/, 'VITE_ENGENHEIRO_WHATSAPP deve conter apenas números com DDI e DDD')
     .optional()
     .or(z.literal('')),
+  VITE_ENERGIEWENDE_WHATSAPP: z
+    .string()
+    .regex(/^\d{10,15}$/, 'VITE_ENERGIEWENDE_WHATSAPP deve conter apenas números com DDI e DDD')
+    .optional()
+    .or(z.literal('')),
   VITE_APP_URL: z
     .string()
     .url('VITE_APP_URL deve ser uma URL válida')
@@ -15,6 +20,7 @@ export const envSchema = z.object({
 
 export type AppEnv = {
   VITE_ENGENHEIRO_WHATSAPP: string;
+  VITE_ENERGIEWENDE_WHATSAPP: string;
   VITE_APP_URL: string;
 };
 
@@ -25,6 +31,7 @@ export type EnvValidationResult =
 export function validarEnv(source: Record<string, unknown> = import.meta.env): EnvValidationResult {
   const parsed = envSchema.safeParse({
     VITE_ENGENHEIRO_WHATSAPP: source.VITE_ENGENHEIRO_WHATSAPP ?? '',
+    VITE_ENERGIEWENDE_WHATSAPP: source.VITE_ENERGIEWENDE_WHATSAPP ?? '',
     VITE_APP_URL: source.VITE_APP_URL ?? '',
   });
 
@@ -44,6 +51,7 @@ export function validarEnv(source: Record<string, unknown> = import.meta.env): E
     ok: true,
     data: {
       VITE_ENGENHEIRO_WHATSAPP: parsed.data.VITE_ENGENHEIRO_WHATSAPP ?? '',
+      VITE_ENERGIEWENDE_WHATSAPP: parsed.data.VITE_ENERGIEWENDE_WHATSAPP || '554935662831',
       VITE_APP_URL: parsed.data.VITE_APP_URL || originFallback,
     },
   };

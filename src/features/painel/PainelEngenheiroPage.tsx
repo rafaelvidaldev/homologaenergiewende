@@ -6,6 +6,7 @@ import {
   formatarNumero,
   LABEL_STATUS_HOMOLOGACAO,
 } from '@/domain/formatadores';
+import { calcularSlaProjeto } from '@/domain/sla';
 import type { StatusHomologacao } from '@/domain/types';
 import { queryKeys } from '@/lib/queryKeys';
 import { listarProjetosPainel } from '@/services/projetos';
@@ -120,6 +121,7 @@ export function PainelEngenheiroPage() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {filtrados.map((projeto) => {
               const ehNovo = !projeto.visto_engenheiro_em;
+              const sla = calcularSlaProjeto(projeto);
               return (
                 <Link
                   key={projeto.id}
@@ -137,6 +139,16 @@ export function PainelEngenheiroPage() {
                           <SeloDestaque
                             texto={`Editado após o envio (v${projeto.versao ?? 1})`}
                             variante="atualizado"
+                          />
+                        )}
+                        {sla && (
+                          <SeloDestaque
+                            texto={sla.texto}
+                            variante={
+                              sla.nivel === 'critico' || sla.nivel === 'atencao'
+                                ? 'novo'
+                                : 'neutro'
+                            }
                           />
                         )}
                       </div>

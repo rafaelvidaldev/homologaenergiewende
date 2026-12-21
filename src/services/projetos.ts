@@ -1,6 +1,8 @@
+import { LABEL_STATUS_HOMOLOGACAO } from '@/domain/formatadores';
 import type { DemarcacaoMapa } from '@/domain/geometria';
 import type {
   CategoriaAnexo,
+  ChecklistEngenheiro,
   ClassificacaoUc,
   EquipamentoSnapshot,
   Papel,
@@ -204,6 +206,16 @@ export async function confirmarRevisoesEngenheiro(projetoId: string): Promise<vo
   });
 }
 
+export async function atualizarChecklistEngenheiro(
+  projetoId: string,
+  checklist: ChecklistEngenheiro,
+): Promise<void> {
+  await apiRequest(`/api/projetos?id=${encodeURIComponent(projetoId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ action: 'atualizar_checklist', checklist }),
+  });
+}
+
 export async function atualizarHomologacao(input: AtualizarHomologacaoInput): Promise<Projeto> {
   return apiRequest<Projeto>(`/api/projetos?id=${encodeURIComponent(input.projetoId)}`, {
     method: 'PATCH',
@@ -228,6 +240,20 @@ export function montarLinkWhatsAppEngenheiro(
   const mensagem = `Novo projeto para homologar: ${projeto.codigo} – ${primeiroNome} – ${cidade}. ${baseUrl}/painel/projetos/${projeto.id}`;
   const numero = VITE_ENGENHEIRO_WHATSAPP ? `/${VITE_ENGENHEIRO_WHATSAPP}` : '';
   return `https://wa.me${numero}?text=${encodeURIComponent(mensagem)}`;
+}
+
+export function montarLinkWhatsAppEnergieWende(
+  projeto: Pick<Projeto, 'id' | 'codigo' | 'status' | 'protocolo_celesc'>,
+): string {
+  const { VITE_ENERGIEWENDE_WHATSAPP, VITE_APP_URL } = obterEnv();
+  const baseUrl = VITE_APP_URL.replace(/\/+$/, '');
+  const statusLabel = LABEL_STATUS_HOMOLOGACAO[projeto.status];
+  const trechoProtocolo = projeto.protocolo_celesc
+    ? ` (Protocolo Celesc: ${projeto.protocolo_celesc})`
+    : '';
+  // Sem dados pessoais do cliente (LGPD)
+  const mensagem = `Atualização da homologação ${projeto.codigo}: status "${statusLabel}"${trechoProtocolo}. ${baseUrl}/admin/projetos/${projeto.id}`;
+  return `https://wa.me/${VITE_ENERGIEWENDE_WHATSAPP}?text=${encodeURIComponent(mensagem)}`;
 }
 
 export interface ViaCepResposta {

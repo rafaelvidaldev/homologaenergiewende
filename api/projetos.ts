@@ -226,6 +226,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
            p.versao,
            p.editado_apos_envio,
            p.editado_apos_envio_em,
+           p.data_protocolo,
            p.enviado_em,
            p.visto_engenheiro_em,
            p.atualizado_engenheiro_em,
@@ -527,6 +528,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           [id],
         );
         return res.status(200).json({ ok: true });
+      }
+
+      if (action === 'atualizar_checklist') {
+        const checklist =
+          body.checklist && typeof body.checklist === 'object' ? body.checklist : {};
+        const upd = await pool.query(
+          `update public.projetos
+           set checklist_engenharia = $1::jsonb
+           where id = $2 and status <> 'rascunho'
+           returning checklist_engenharia`,
+          [JSON.stringify(checklist), id],
+        );
+        if (!upd.rows[0]) {
+          return res.status(404).json({ error: 'Projeto não encontrado ou em rascunho.' });
+        }
+        return res.status(200).json(upd.rows[0]);
       }
 
       if (action === 'atualizar_homologacao') {

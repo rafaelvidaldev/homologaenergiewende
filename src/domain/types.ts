@@ -156,6 +156,14 @@ export interface ProjetoHistorico {
   created_at: string;
 }
 
+export interface ChecklistEngenheiro {
+  fatura_conferida?: boolean;
+  coordenadas_conferidas?: boolean;
+  art_emitida?: boolean;
+  diagrama_pronto?: boolean;
+  protocolado_celesc?: boolean;
+}
+
 export interface Projeto {
   id: string;
   codigo: string;
@@ -195,6 +203,7 @@ export interface Projeto {
   pendencia: string | null;
   protocolo_celesc: string | null;
   data_protocolo: string | null;
+  checklist_engenharia?: ChecklistEngenheiro | null;
   // Versionamento e rastreabilidade
   versao?: number;
   editado_apos_envio?: boolean;
