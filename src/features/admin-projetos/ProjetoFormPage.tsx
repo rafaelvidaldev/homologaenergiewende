@@ -94,6 +94,7 @@ import { Botao } from '@/components/ui/Botao';
 import { CampoInput, CampoSelect, CampoTextarea } from '@/components/ui/Campo';
 import { SkeletonBloco } from '@/components/ui/EstadoVazio';
 import { LayoutAdmin } from '@/components/ui/Layout';
+import { AbasDeslizantes, BotaoSegurarConfirmar } from '@/components/ui/MicroInteracoes';
 import { Modal } from '@/components/ui/Modal';
 import { SeloDestaque, SeloStatus } from '@/components/ui/Selo';
 import { EquipamentoForm } from '@/features/admin-equipamentos/EquipamentoForm';
@@ -1005,7 +1006,6 @@ export function ProjetoFormPage() {
 
   async function handleCancelarProjeto() {
     if (!projetoIdRef.current) return;
-    if (!window.confirm('Deseja marcar este projeto como cancelado?')) return;
     try {
       await cancelarProjeto(projetoIdRef.current);
       await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
@@ -1017,7 +1017,6 @@ export function ProjetoFormPage() {
 
   async function handleExcluirRascunho() {
     if (!projetoIdRef.current || !detalhe) return;
-    if (!window.confirm('Excluir este rascunho e todos os anexos permanentemente?')) return;
     try {
       permitirSaidaSemBloqueioRef.current = true;
       removerRascunhoLocal(chaveLocalRef.current);
@@ -1195,10 +1194,10 @@ export function ProjetoFormPage() {
           </div>
         </div>
 
-        {/* Navegação rápida entre etapas (preserva todos os dados preenchidos) */}
+        {/* Navegação rápida entre etapas (pontas com máscara em scroll horizontal) */}
         <nav
           aria-label="Seções do cadastro"
-          className="no-print flex gap-1.5 overflow-x-auto pb-1"
+          className="no-print ew-scroll-mask flex gap-1.5 overflow-x-auto px-2 pb-1"
         >
           {SECOES_NAVEGACAO.map((sec) => (
             <button
@@ -1251,24 +1250,19 @@ export function ProjetoFormPage() {
 
         {/* 1. Cliente */}
         <Bloco id="secao-cliente" titulo="1. Cliente">
-          <div className="mb-4 flex gap-2">
-            {(['fisica', 'juridica'] as TipoPessoa[]).map((tp) => (
-              <button
-                key={tp}
-                type="button"
-                onClick={() => {
-                  setTipoPessoa(tp);
-                  setDocumento(formatarDocumento(documento, tp));
-                }}
-                className={`min-h-[40px] cursor-pointer rounded-[12px] border px-4 text-sm font-semibold ${
-                  tipoPessoa === tp
-                    ? 'border-azul bg-azul text-white'
-                    : 'border-linha bg-white text-texto hover:bg-nevoa'
-                }`}
-              >
-                {tp === 'fisica' ? 'Pessoa física' : 'Pessoa jurídica'}
-              </button>
-            ))}
+          <div className="mb-4">
+            <AbasDeslizantes
+              opcoes={[
+                { valor: 'fisica' as TipoPessoa, label: 'Pessoa física' },
+                { valor: 'juridica' as TipoPessoa, label: 'Pessoa jurídica' },
+              ]}
+              valor={tipoPessoa}
+              onChange={(tp) => {
+                setTipoPessoa(tp);
+                setDocumento(formatarDocumento(documento, tp));
+              }}
+              ariaLabel="Tipo de pessoa"
+            />
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -2127,16 +2121,20 @@ export function ProjetoFormPage() {
                   </Botao>
 
                   {detalhe.projeto.status !== 'cancelado' && (
-                    <Botao variante="perigo" onClick={() => void handleCancelarProjeto()}>
-                      Cancelar projeto
-                    </Botao>
+                    <BotaoSegurarConfirmar
+                      label="Segurar para cancelar"
+                      labelSegurando="Cancelando projeto..."
+                      onConfirmar={() => void handleCancelarProjeto()}
+                    />
                   )}
 
                   {detalhe.projeto.status === 'rascunho' && (
-                    <Botao variante="perigo" onClick={() => void handleExcluirRascunho()}>
-                      <Trash2 className="h-4 w-4" />
-                      Excluir rascunho
-                    </Botao>
+                    <BotaoSegurarConfirmar
+                      label="Segurar para excluir"
+                      labelSegurando="Excluindo rascunho..."
+                      icone={<Trash2 className="h-3.5 w-3.5" />}
+                      onConfirmar={() => void handleExcluirRascunho()}
+                    />
                   )}
                 </div>
               </div>

@@ -43,14 +43,14 @@ export function EntrarAdminPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-texto">
+    <div className="flex min-h-dvh flex-col bg-white text-texto">
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-12">
         <div className="rounded-[16px] border border-linha bg-nevoa p-6 sm:p-8">
           <div className="mb-6 flex flex-col items-start">
             <img
               src="/logo-energiewende.png"
               alt="EnergieWende"
-              className="h-9 w-auto"
+              className="h-9 w-auto mix-blend-multiply"
             />
             <h1 className="mt-5 text-2xl font-bold text-azul">Acesso administrativo</h1>
             <p className="mt-1 text-sm text-texto/75">

@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Search } from 'lucide-react';
 import {
   formatarData,
   formatarNumero,
@@ -12,6 +11,7 @@ import { queryKeys } from '@/lib/queryKeys';
 import { listarProjetosPainel } from '@/services/projetos';
 import { Botao } from '@/components/ui/Botao';
 import { EstadoVazio, SkeletonBloco } from '@/components/ui/EstadoVazio';
+import { BuscaExpansivel } from '@/components/ui/MicroInteracoes';
 import { LayoutEngenheiro } from '@/components/ui/Layout';
 import { SeloDestaque, SeloStatus } from '@/components/ui/Selo';
 
@@ -56,18 +56,13 @@ export function PainelEngenheiroPage() {
           </p>
         </div>
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1 sm:max-w-md">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-texto/50" />
-            <input
-              type="search"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar por código, nome, cidade ou UC..."
-              aria-label="Buscar projetos"
-              className="min-h-[42px] w-full rounded-[12px] border border-linha bg-white pr-3.5 pl-10 text-sm text-texto placeholder:text-texto/40 focus:border-azul focus:outline-none"
-            />
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <BuscaExpansivel
+            valor={busca}
+            onChange={setBusca}
+            placeholder="Buscar por código, nome, cidade ou UC..."
+            ariaLabel="Buscar projetos"
+          />
 
           <div className="flex items-center gap-2">
             <label htmlFor="filtro-status-painel" className="text-xs font-semibold text-texto/70">

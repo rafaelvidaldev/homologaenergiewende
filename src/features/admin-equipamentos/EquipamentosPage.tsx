@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileCheck2, FileX2, Pencil, Plus, Power, Search } from 'lucide-react';
+import { FileCheck2, FileX2, Pencil, Plus, Power } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   formatarNumeroFlexivel,
@@ -14,14 +14,20 @@ import { obterUrlAssinada } from '@/services/anexos';
 import { Botao } from '@/components/ui/Botao';
 import { EstadoVazio, SkeletonBloco } from '@/components/ui/EstadoVazio';
 import { LayoutAdmin } from '@/components/ui/Layout';
+import {
+  AbasDeslizantes,
+  BotaoElastico,
+  BotaoIma,
+  BuscaExpansivel,
+} from '@/components/ui/MicroInteracoes';
 import { Modal } from '@/components/ui/Modal';
 import { SeloDestaque } from '@/components/ui/Selo';
 import { EquipamentoForm } from './EquipamentoForm';
 
-const ABAS: { tipo: TipoEquipamento; label: string }[] = [
-  { tipo: 'modulo', label: 'Módulos' },
-  { tipo: 'inversor', label: 'Inversores' },
-  { tipo: 'bateria', label: 'Baterias' },
+const ABAS: { valor: TipoEquipamento; label: string }[] = [
+  { valor: 'modulo', label: 'Módulos' },
+  { valor: 'inversor', label: 'Inversores' },
+  { valor: 'bateria', label: 'Baterias' },
 ];
 
 function resumoPotenciaEquipamento(eq: Equipamento): string {
@@ -49,12 +55,22 @@ export function EquipamentosPage() {
   const queryClient = useQueryClient();
   const [abaAtiva, setAbaAtiva] = useState<TipoEquipamento>('modulo');
   const [busca, setBusca] = useState('');
+  const [mostrarInativos, setMostrarInativos] = useState(true);
   const [modalAberto, setModalAberto] = useState(false);
   const [equipamentoEdicao, setEquipamentoEdicao] = useState<Equipamento | null>(null);
 
   const { data: equipamentos = [], isLoading, isError } = useQuery({
-    queryKey: queryKeys.equipamentos.lista({ tipo: abaAtiva, busca }),
-    queryFn: () => listarEquipamentos({ tipo: abaAtiva, busca }),
+    queryKey: queryKeys.equipamentos.lista({
+      tipo: abaAtiva,
+      busca,
+      apenasAtivos: !mostrarInativos,
+    }),
+    queryFn: () =>
+      listarEquipamentos({
+        tipo: abaAtiva,
+        busca,
+        apenasAtivos: !mostrarInativos,
+      }),
   });
 
   const mutacaoAtivo = useMutation({
@@ -99,45 +115,33 @@ export function EquipamentosPage() {
               Cadastre módulos, inversores e baterias uma vez e reaproveite em todos os projetos.
             </p>
           </div>
-          <Botao onClick={abrirNovo}>
-            <Plus className="h-4 w-4" />
-            Novo equipamento
-          </Botao>
+          <BotaoIma>
+            <Botao onClick={abrirNovo}>
+              <Plus className="h-4 w-4" />
+              Novo equipamento
+            </Botao>
+          </BotaoIma>
         </div>
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div
-            role="tablist"
-            aria-label="Categorias de equipamentos"
-            className="inline-flex rounded-[12px] border border-linha bg-nevoa p-1"
-          >
-            {ABAS.map((aba) => (
-              <button
-                key={aba.tipo}
-                type="button"
-                role="tab"
-                aria-selected={abaAtiva === aba.tipo}
-                onClick={() => setAbaAtiva(aba.tipo)}
-                className={`min-h-[38px] cursor-pointer rounded-[10px] px-4 text-sm font-semibold transition-colors ${
-                  abaAtiva === aba.tipo
-                    ? 'bg-white text-azul'
-                    : 'text-texto/70 hover:text-azul'
-                }`}
-              >
-                {aba.label}
-              </button>
-            ))}
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <AbasDeslizantes
+            opcoes={ABAS}
+            valor={abaAtiva}
+            onChange={setAbaAtiva}
+            ariaLabel="Categorias de equipamentos"
+          />
 
-          <div className="relative w-full sm:max-w-xs">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-texto/50" />
-            <input
-              type="search"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
+          <div className="flex flex-wrap items-center gap-3">
+            <BotaoElastico
+              ativo={mostrarInativos}
+              onChange={setMostrarInativos}
+              label="Mostrar inativos"
+            />
+            <BuscaExpansivel
+              valor={busca}
+              onChange={setBusca}
               placeholder="Buscar marca, modelo ou Inmetro..."
-              aria-label="Buscar equipamento"
-              className="min-h-[42px] w-full rounded-[12px] border border-linha bg-white pr-3.5 pl-10 text-sm text-texto placeholder:text-texto/40 focus:border-azul focus:outline-none"
+              ariaLabel="Buscar equipamento"
             />
           </div>
         </div>
@@ -169,7 +173,10 @@ export function EquipamentosPage() {
             }
           />
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+          <div
+            key={abaAtiva}
+            className="ew-blur-reveal grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3"
+          >
             {equipamentos.map((eq) => (
               <article
                 key={eq.id}

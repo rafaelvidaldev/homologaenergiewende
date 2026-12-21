@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Clock, CloudOff, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowRight, Clock, CloudOff, ExternalLink, MoreHorizontal, Plus, Trash2, Wrench } from 'lucide-react';
 import { toast } from 'sonner';
 import { mascararDocumento } from '@/domain/documento';
 import {
@@ -28,6 +28,12 @@ import {
 import { Botao } from '@/components/ui/Botao';
 import { EstadoVazio, SkeletonBloco } from '@/components/ui/EstadoVazio';
 import { LayoutAdmin } from '@/components/ui/Layout';
+import {
+  BotaoIma,
+  BuscaExpansivel,
+  CoracaoLiquido,
+  MenuOrigem,
+} from '@/components/ui/MicroInteracoes';
 import { SeloDestaque, SeloStatus } from '@/components/ui/Selo';
 
 interface CardContador {
@@ -61,6 +67,28 @@ export function ProjetosAdminPage() {
   const [classificacaoFiltro, setClassificacaoFiltro] = useState<ClassificacaoUc | 'todas'>('todas');
   const [busca, setBusca] = useState('');
   const [rascunhosLocais, setRascunhosLocais] = useState<RascunhoLocalDados[]>([]);
+  const [prioridades, setPrioridades] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('ew_projetos_prioridade');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  function alternarPrioridade(projetoId: string) {
+    setPrioridades((prev) => {
+      const proximo = prev.includes(projetoId)
+        ? prev.filter((id) => id !== projetoId)
+        : [...prev, projetoId];
+      try {
+        localStorage.setItem('ew_projetos_prioridade', JSON.stringify(proximo));
+      } catch {
+        // ignora
+      }
+      return proximo;
+    });
+  }
 
   const recarregarLocais = useCallback(async () => {
     const lista = await listarRascunhosLocais();
@@ -107,7 +135,7 @@ export function ProjetosAdminPage() {
   }, [rascunhosLocais]);
 
   const projetosFiltrados = useMemo(() => {
-    return todosProjetos.filter((p) => {
+    const lista = todosProjetos.filter((p) => {
       if (statusFiltro !== 'todos' && p.status !== statusFiltro) return false;
       if (classificacaoFiltro !== 'todas' && p.classificacao_uc !== classificacaoFiltro) {
         return false;
@@ -120,7 +148,12 @@ export function ProjetosAdminPage() {
       if (digitos && p.documento.includes(digitos)) return true;
       return false;
     });
-  }, [todosProjetos, statusFiltro, classificacaoFiltro, busca]);
+    return [...lista].sort((a, b) => {
+      const pa = prioridades.includes(a.id) ? 1 : 0;
+      const pb = prioridades.includes(b.id) ? 1 : 0;
+      return pb - pa;
+    });
+  }, [todosProjetos, statusFiltro, classificacaoFiltro, busca, prioridades]);
 
   async function handleExcluirRascunhoLocal(rascunho: RascunhoLocalDados) {
     if (!window.confirm('Excluir este rascunho local permanentemente deste aparelho?')) return;
@@ -175,12 +208,48 @@ export function ProjetosAdminPage() {
               Acompanhe o envio, pendências e retorno da engenharia em um só lugar.
             </p>
           </div>
-          <Link to="/admin/projetos/novo">
-            <Botao>
-              <Plus className="h-4 w-4" />
-              Novo projeto
-            </Botao>
-          </Link>
+          <div className="flex items-center gap-2">
+            <MenuOrigem
+              gatilho={() => (
+                <Botao variante="secundario" aria-label="Mais ações">
+                  <MoreHorizontal className="h-4 w-4" />
+                  Atalhos
+                </Botao>
+              )}
+            >
+              {(fechar) => (
+                <div className="flex flex-col gap-0.5 text-sm">
+                  <Link
+                    to="/admin/equipamentos"
+                    onClick={fechar}
+                    role="menuitem"
+                    className="flex items-center gap-2 rounded-[10px] px-3 py-2 font-medium text-texto hover:bg-nevoa hover:text-azul"
+                  >
+                    <Wrench className="h-4 w-4 text-azul" />
+                    Catálogo de equipamentos
+                  </Link>
+                  <Link
+                    to="/painel"
+                    onClick={fechar}
+                    role="menuitem"
+                    className="flex items-center gap-2 rounded-[10px] px-3 py-2 font-medium text-texto hover:bg-nevoa hover:text-azul"
+                  >
+                    <ExternalLink className="h-4 w-4 text-azul" />
+                    Abrir visão do engenheiro
+                  </Link>
+                </div>
+              )}
+            </MenuOrigem>
+
+            <BotaoIma>
+              <Link to="/admin/projetos/novo">
+                <Botao>
+                  <Plus className="h-4 w-4" />
+                  Novo projeto
+                </Botao>
+              </Link>
+            </BotaoIma>
+          </div>
         </div>
 
         {/* Seção dedicada de recuperação de rascunhos */}
@@ -320,18 +389,13 @@ export function ProjetosAdminPage() {
         </section>
 
         {/* Busca e filtro */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="relative flex-1 sm:max-w-md">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-texto/50" />
-            <input
-              type="search"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              placeholder="Buscar por nome, UC, código ou CPF/CNPJ..."
-              aria-label="Buscar projetos"
-              className="min-h-[42px] w-full rounded-[12px] border border-linha bg-white pr-3.5 pl-10 text-sm text-texto placeholder:text-texto/40 focus:border-azul focus:outline-none"
-            />
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <BuscaExpansivel
+            valor={busca}
+            onChange={setBusca}
+            placeholder="Buscar por nome, UC, código ou CPF/CNPJ..."
+            ariaLabel="Buscar projetos"
+          />
 
           <div className="flex flex-wrap items-center gap-2">
             <label htmlFor="filtro-classificacao-admin" className="text-xs font-semibold text-texto/70">
@@ -435,7 +499,13 @@ export function ProjetosAdminPage() {
                         {projeto.nome || 'Sem nome informado'}
                       </h2>
                     </div>
-                    <SeloStatus status={projeto.status} />
+                    <div className="flex items-center gap-2">
+                      <SeloStatus status={projeto.status} />
+                      <CoracaoLiquido
+                        ativo={prioridades.includes(projeto.id)}
+                        onToggle={() => alternarPrioridade(projeto.id)}
+                      />
+                    </div>
                   </div>
 
                   {(atualizadoEng || temRevisaoLocal || projeto.editado_apos_envio) && (

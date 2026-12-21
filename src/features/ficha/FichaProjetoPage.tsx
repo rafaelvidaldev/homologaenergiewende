@@ -64,6 +64,7 @@ import { Botao } from '@/components/ui/Botao';
 import { CampoInput, CampoSelect, CampoTextarea } from '@/components/ui/Campo';
 import { EstadoVazio, SkeletonBloco } from '@/components/ui/EstadoVazio';
 import { LayoutEngenheiro } from '@/components/ui/Layout';
+import { BotaoIma, BotaoProgresso } from '@/components/ui/MicroInteracoes';
 import { SeloDestaque, SeloStatus } from '@/components/ui/Selo';
 import { useAuth } from '@/features/auth/AuthContext';
 import type { ProgressoZip } from './baixarTudo';
@@ -134,6 +135,7 @@ export function FichaProjetoPage() {
 
   // Progresso do .zip e feedback de cópia rápida
   const [progressoZip, setProgressoZip] = useState<ProgressoZip | null>(null);
+  const [zipConcluido, setZipConcluido] = useState(false);
   const [copiadoLoc, setCopiadoLoc] = useState<string | null>(null);
   const [confirmandoRevisao, setConfirmandoRevisao] = useState(false);
 
@@ -185,6 +187,8 @@ export function FichaProjetoPage() {
     try {
       const { baixarTudoZip } = await import('./baixarTudo');
       await baixarTudoZip(detalhe.projeto, detalhe.itens, detalhe.anexos, setProgressoZip);
+      setZipConcluido(true);
+      window.setTimeout(() => setZipConcluido(false), 1800);
       toast.success('Download do pacote .zip iniciado.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Erro ao gerar o arquivo .zip.');
@@ -458,18 +462,26 @@ export function FichaProjetoPage() {
                 </Botao>
               </Link>
             )}
-            <Botao onClick={() => void handleCopiarTudo()}>
-              <Copy className="h-4 w-4" />
-              Copiar tudo
-            </Botao>
-            <Botao
-              variante="contorno"
+            <BotaoIma>
+              <Botao onClick={() => void handleCopiarTudo()}>
+                <Copy className="h-4 w-4" />
+                Copiar tudo
+              </Botao>
+            </BotaoIma>
+            <BotaoProgresso
+              label="Baixar tudo (.zip)"
+              labelProgresso="Gerando .zip..."
+              labelConcluido="Pacote baixado"
+              emProgresso={Boolean(progressoZip)}
+              progresso={
+                progressoZip
+                  ? Math.round((progressoZip.atual / Math.max(1, progressoZip.total)) * 100)
+                  : undefined
+              }
+              concluido={zipConcluido}
+              icone={<Download className="h-4 w-4" />}
               onClick={() => void handleBaixarTudo()}
-              carregando={Boolean(progressoZip)}
-            >
-              <Download className="h-4 w-4" />
-              Baixar tudo (.zip)
-            </Botao>
+            />
             <Botao variante="secundario" onClick={() => window.print()}>
               <Printer className="h-4 w-4" />
               Imprimir / PDF

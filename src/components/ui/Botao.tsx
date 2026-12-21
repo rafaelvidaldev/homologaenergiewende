@@ -43,7 +43,7 @@ export function Botao({
     <button
       type={type}
       disabled={disabled || carregando}
-      className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-[12px] font-semibold transition-colors disabled:cursor-not-allowed ${ESTILOS_VARIANTE[variante]} ${ESTILOS_TAMANHO[tamanho]} ${className}`}
+      className={`inline-flex cursor-pointer items-center justify-center gap-2 rounded-[12px] font-semibold transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:active:scale-100 ${ESTILOS_VARIANTE[variante]} ${ESTILOS_TAMANHO[tamanho]} ${className}`}
       {...props}
     >
       {carregando ? 'Aguarde...' : children}

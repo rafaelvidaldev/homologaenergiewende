@@ -18,11 +18,15 @@ export function EstadoVazio({ titulo, descricao, acao }: EstadoVazioProps) {
 
 export function SkeletonBloco({ linhas = 3 }: { linhas?: number }) {
   return (
-    <div className="animate-pulse rounded-[16px] border border-linha bg-white p-5">
-      <div className="h-4 w-1/3 rounded bg-nevoa" />
+    <div className="rounded-[16px] border border-[var(--color-borda-sutil)] bg-white p-5">
+      <div className="ew-shimmer h-4 w-1/3 rounded-[8px]" />
       <div className="mt-4 space-y-2.5">
         {Array.from({ length: linhas }).map((_, idx) => (
-          <div key={idx} className="h-3.5 rounded bg-nevoa" style={{ width: `${85 - idx * 12}%` }} />
+          <div
+            key={idx}
+            className="ew-shimmer h-3.5 rounded-[8px]"
+            style={{ width: `${85 - idx * 12}%` }}
+          />
         ))}
       </div>
     </div>

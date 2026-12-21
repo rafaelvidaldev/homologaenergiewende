@@ -15,7 +15,7 @@ export function LayoutAdmin({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-texto">
+    <div className="flex min-h-dvh flex-col bg-white text-texto">
       <header className="no-print sticky top-0 z-30 border-b border-linha bg-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-4">
@@ -23,7 +23,7 @@ export function LayoutAdmin({ children }: { children: ReactNode }) {
               <img
                 src="/logo-energiewende.png"
                 alt="EnergieWende"
-                className="h-7 w-auto sm:h-8"
+                className="h-7 w-auto mix-blend-multiply sm:h-8"
               />
             </Link>
 
@@ -89,7 +89,7 @@ export function LayoutEngenheiro({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-white text-texto">
+    <div className="flex min-h-dvh flex-col bg-white text-texto">
       <header className="no-print sticky top-0 z-30 border-b border-linha bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
           <Link to="/painel" className="flex items-center gap-3">

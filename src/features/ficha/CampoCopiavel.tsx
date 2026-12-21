@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { toast } from 'sonner';
+import { BalaoComPeso } from '@/components/ui/MicroInteracoes';
 
 async function copiarTexto(texto: string): Promise<boolean> {
   if (!texto) return false;
@@ -43,26 +44,28 @@ export function CampoCopiavel({ rotulo, valor, valorSomenteNumeros }: CampoCopia
 
       <div className="no-print flex shrink-0 items-center gap-1.5">
         {valorSomenteNumeros && valorSomenteNumeros !== valor && (
-          <button
-            type="button"
-            onClick={() => void handleCopiar('numeros')}
-            title={`Copiar somente números de ${rotulo}`}
-            aria-label={`Copiar somente números de ${rotulo}`}
-            className="flex h-10 min-w-[40px] cursor-pointer items-center justify-center rounded-[10px] border border-linha bg-white px-2 font-mono text-xs font-bold text-azul hover:bg-nevoa"
-          >
-            {copiado === 'numeros' ? <Check className="h-4 w-4 text-azul" /> : '123'}
-          </button>
+          <BalaoComPeso texto="Copiar só números">
+            <button
+              type="button"
+              onClick={() => void handleCopiar('numeros')}
+              aria-label={`Copiar somente números de ${rotulo}`}
+              className="flex h-10 min-w-[40px] cursor-pointer items-center justify-center rounded-[10px] border border-[var(--color-borda-sutil)] bg-white px-2 font-mono text-xs font-bold text-azul transition-transform duration-150 hover:bg-nevoa active:scale-[0.95]"
+            >
+              {copiado === 'numeros' ? <Check className="h-4 w-4 text-azul" /> : '123'}
+            </button>
+          </BalaoComPeso>
         )}
 
-        <button
-          type="button"
-          onClick={() => void handleCopiar('normal')}
-          title={`Copiar ${rotulo}`}
-          aria-label={`Copiar ${rotulo}`}
-          className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-[10px] border border-linha bg-nevoa text-azul hover:border-azul hover:bg-azul hover:text-white"
-        >
-          {copiado === 'normal' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-        </button>
+        <BalaoComPeso texto={copiado === 'normal' ? 'Copiado!' : `Copiar ${rotulo}`}>
+          <button
+            type="button"
+            onClick={() => void handleCopiar('normal')}
+            aria-label={`Copiar ${rotulo}`}
+            className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-[10px] border border-[var(--color-borda-sutil)] bg-nevoa text-azul transition-[background-color,color,border-color,transform] duration-150 hover:border-azul hover:bg-azul hover:text-white active:scale-[0.95]"
+          >
+            {copiado === 'normal' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+          </button>
+        </BalaoComPeso>
       </div>
     </div>
   );
