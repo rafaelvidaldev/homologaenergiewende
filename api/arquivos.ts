@@ -7,6 +7,7 @@ import {
 } from './_lib/auth.js';
 import { enfileirarAvisoSeguro, processarFilaEmails } from './_lib/avisos.js';
 import { getPool } from './_lib/db.js';
+import { verificarAcessoEngenheiroEncerrado } from './_lib/lgpd.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -97,15 +98,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(401).json({ error: 'Link expirado ou sem permissão.' });
       }
 
-      // Proteção contra IDOR: engenheiro não pode baixar anexo de projeto em rascunho
+      // Proteção contra IDOR e acesso encerrado pós-conclusão
       if (sessao?.papel === 'engenheiro' && path.startsWith('projetos/')) {
         const projetoIdDoPath = path.split('/')[1] ?? '';
         if (UUID_REGEX.test(projetoIdDoPath)) {
-          const check = await pool.query('select status from public.projetos where id = $1', [
-            projetoIdDoPath,
-          ]);
-          if (!check.rows[0] || check.rows[0].status === 'rascunho') {
+          const check = await pool.query<{
+            id: string;
+            status: string;
+            updated_at: string;
+            acesso_engenheiro_liberado_em: string | null;
+          }>(
+            'select id, status, updated_at, acesso_engenheiro_liberado_em from public.projetos where id = $1',
+            [projetoIdDoPath],
+          );
+          const proj = check.rows[0];
+          if (!proj || proj.status === 'rascunho') {
             return res.status(404).json({ error: 'Arquivo não encontrado.' });
+          }
+          const encerrado = await verificarAcessoEngenheiroEncerrado(pool, proj);
+          if (encerrado) {
+            const anexoRow = await pool.query<{ enviado_por_papel: string }>(
+              'select enviado_por_papel from public.projeto_anexos where path = $1 limit 1',
+              [path],
+            );
+            if (anexoRow.rows[0]?.enviado_por_papel !== 'engenheiro') {
+              return res.status(403).json({
+                error: 'Acesso aos documentos do cliente encerrado após a conclusão.',
+              });
+            }
           }
         }
       }
@@ -165,11 +185,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
 
         if (sessao.papel === 'engenheiro' && projetoIdDoPath) {
-          const check = await pool.query('select status from public.projetos where id = $1', [
-            projetoIdDoPath,
-          ]);
-          if (!check.rows[0] || check.rows[0].status === 'rascunho') {
+          const check = await pool.query<{
+            id: string;
+            status: string;
+            updated_at: string;
+            acesso_engenheiro_liberado_em: string | null;
+          }>(
+            'select id, status, updated_at, acesso_engenheiro_liberado_em from public.projetos where id = $1',
+            [projetoIdDoPath],
+          );
+          const proj = check.rows[0];
+          if (!proj || proj.status === 'rascunho') {
             return res.status(403).json({ error: 'Sem permissão para este arquivo.' });
+          }
+          const encerrado = await verificarAcessoEngenheiroEncerrado(pool, proj);
+          if (encerrado) {
+            const anexoRow = await pool.query<{ enviado_por_papel: string }>(
+              'select enviado_por_papel from public.projeto_anexos where path = $1 limit 1',
+              [path],
+            );
+            if (anexoRow.rows[0]?.enviado_por_papel !== 'engenheiro') {
+              return res.status(403).json({
+                error: 'Acesso aos documentos do cliente encerrado após a conclusão.',
+              });
+            }
           }
         }
 

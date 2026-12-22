@@ -50,4 +50,8 @@ export const queryKeys = {
     all: ['linkCliente'] as const,
     porProjeto: (projetoId: string) => [...queryKeys.linkCliente.all, projetoId] as const,
   },
+  lgpd: {
+    all: ['lgpd'] as const,
+    painel: () => [...queryKeys.lgpd.all, 'painel'] as const,
+  },
 } as const;

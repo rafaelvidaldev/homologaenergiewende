@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 
 interface EstadoVazioProps {
   titulo: string;
@@ -51,7 +52,11 @@ export function Rodape() {
           ·{' '}
           <a href="mailto:contato@apexcode.dev.br" className="hover:underline">
             contato@apexcode.dev.br
-          </a>
+          </a>{' '}
+          ·{' '}
+          <Link to="/privacidade" className="font-medium text-azul hover:underline">
+            Aviso de privacidade
+          </Link>
         </p>
       </div>
     </footer>

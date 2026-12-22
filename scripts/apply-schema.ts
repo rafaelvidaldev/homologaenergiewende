@@ -38,6 +38,7 @@ async function main() {
     'db/migration_0007_pendencias.sql',
     'db/migration_0008_avisos.sql',
     'db/migration_0009_link_cliente.sql',
+    'db/migration_0010_lgpd.sql',
   ];
 
   const client = new Client({

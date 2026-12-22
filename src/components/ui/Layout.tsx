@@ -5,6 +5,7 @@ import { Botao } from './Botao';
 import { Rodape } from './EstadoVazio';
 import { SinoAvisos } from './SinoAvisos';
 import { useAuth } from '@/features/auth/AuthContext';
+import { TermoUsoModal } from '@/features/lgpd/TermoUsoModal';
 
 export function LayoutAdmin({ children }: { children: ReactNode }) {
   const { sair } = useAuth();
@@ -78,6 +79,18 @@ export function LayoutAdmin({ children }: { children: ReactNode }) {
               >
                 Prazos
               </NavLink>
+              <NavLink
+                to="/admin/lgpd"
+                className={({ isActive }) =>
+                  `rounded-[12px] px-3 py-2 text-sm font-semibold transition-colors ${
+                    isActive
+                      ? 'bg-nevoa text-azul'
+                      : 'text-texto/75 hover:bg-nevoa/60 hover:text-azul'
+                  }`
+                }
+              >
+                LGPD
+              </NavLink>
             </nav>
           </div>
 
@@ -98,7 +111,10 @@ export function LayoutAdmin({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">{children}</main>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+        <TermoUsoModal />
+        {children}
+      </main>
 
       <Rodape />
     </div>
@@ -147,7 +163,10 @@ export function LayoutEngenheiro({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">{children}</main>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+        <TermoUsoModal />
+        {children}
+      </main>
 
       <Rodape />
     </div>

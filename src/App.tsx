@@ -44,6 +44,16 @@ const AcompanharProjetoPage = lazy(() =>
     default: m.AcompanharProjetoPage,
   })),
 );
+const PrivacidadePublicaPage = lazy(() =>
+  import('@/features/lgpd/PrivacidadePublicaPage').then((m) => ({
+    default: m.PrivacidadePublicaPage,
+  })),
+);
+const LgpdAdminPage = lazy(() =>
+  import('@/features/lgpd/LgpdAdminPage').then((m) => ({
+    default: m.LgpdAdminPage,
+  })),
+);
 const PainelEngenheiroPage = lazy(() =>
   import('@/features/painel/PainelEngenheiroPage').then((m) => ({
     default: m.PainelEngenheiroPage,
@@ -114,6 +124,14 @@ const router = createBrowserRouter([
           </ComSuspense>
         ),
       },
+      {
+        path: '/privacidade',
+        element: (
+          <ComSuspense>
+            <PrivacidadePublicaPage />
+          </ComSuspense>
+        ),
+      },
 
       // Rotas exclusivas do Admin
       {
@@ -172,6 +190,16 @@ const router = createBrowserRouter([
           <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
             <ComSuspense>
               <PrazosConfigPage />
+            </ComSuspense>
+          </RotaProtegida>
+        ),
+      },
+      {
+        path: '/admin/lgpd',
+        element: (
+          <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
+            <ComSuspense>
+              <LgpdAdminPage />
             </ComSuspense>
           </RotaProtegida>
         ),
