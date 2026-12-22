@@ -153,6 +153,32 @@ export interface ProjetoHistorico {
   status_novo: StatusHomologacao;
   comentario: string | null;
   autor_papel: Papel;
+  autor_nome?: string | null;
+  created_at: string;
+}
+
+export interface UsuarioSistema {
+  id: string;
+  nome: string;
+  email: string;
+  papel: Papel;
+  ativo: boolean;
+  tem_senha: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type AcaoAcessoAnexo = 'visualizar' | 'baixar' | 'zip';
+
+export interface AcessoAnexoRegistro {
+  id: string;
+  projeto_id: string | null;
+  anexo_id: string | null;
+  path: string;
+  acao: AcaoAcessoAnexo;
+  usuario_id: string;
+  usuario_nome: string;
+  papel: Papel;
   created_at: string;
 }
 

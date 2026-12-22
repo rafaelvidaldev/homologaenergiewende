@@ -199,16 +199,29 @@ export async function uploadAnexoProjeto(
   });
 }
 
-export async function obterUrlAssinada(path: string): Promise<string> {
+export async function obterUrlAssinada(
+  path: string,
+  acao: 'visualizar' | 'baixar' | 'zip' = 'baixar',
+): Promise<string> {
   const data = await apiRequest<{ url: string }>('/api/arquivos', {
     method: 'POST',
-    body: JSON.stringify({ action: 'assinar', path }),
+    body: JSON.stringify({ action: 'assinar', path, acao }),
   });
   return data.url;
 }
 
-export async function baixarBlobAssinado(path: string): Promise<Blob> {
-  const url = await obterUrlAssinada(path);
+export async function registrarDownloadZip(projetoId: string): Promise<void> {
+  await apiRequest('/api/arquivos', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'registrar_zip', projetoId }),
+  });
+}
+
+export async function baixarBlobAssinado(
+  path: string,
+  acao: 'visualizar' | 'baixar' | 'zip' = 'baixar',
+): Promise<Blob> {
+  const url = await obterUrlAssinada(path, acao);
   const response = await fetch(url, { credentials: 'include' });
   if (!response.ok) {
     throw new Error('Falha ao baixar arquivo do servidor.');

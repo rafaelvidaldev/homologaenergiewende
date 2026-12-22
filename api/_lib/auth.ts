@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Pool } from 'pg';
 
 export type Papel = 'admin' | 'engenheiro';
 
@@ -8,11 +9,13 @@ export interface SessaoPayload {
   papel: Papel;
   nome: string;
   exp: number;
+  acessoAntigo?: boolean;
 }
 
 const COOKIE_NAME = 'homologa_ew_session';
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 14; // 14 dias
 const DOWNLOAD_TOKEN_TTL_SECONDS = 60 * 10; // 10 minutos
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function obterSegredo(): string {
   const secret = process.env.AUTH_SECRET || process.env.DATABASE_URL;
@@ -30,6 +33,37 @@ export function compararSegredoSeguro(informado: string, esperado: string): bool
   const a = crypto.createHash('sha256').update(informado).digest();
   const b = crypto.createHash('sha256').update(esperado).digest();
   return crypto.timingSafeEqual(a, b);
+}
+
+export function gerarHashSenha(senha: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(senha, salt, 64).toString('hex');
+  return `scrypt:${salt}:${derived}`;
+}
+
+export function verificarHashSenha(senha: string, hashArmazenado: string | null | undefined): boolean {
+  if (!hashArmazenado || !hashArmazenado.startsWith('scrypt:')) return false;
+  const partes = hashArmazenado.split(':');
+  if (partes.length !== 3) return false;
+  const [, salt, esperadoHex] = partes;
+  if (!salt || !esperadoHex) return false;
+
+  try {
+    const derivado = crypto.scryptSync(senha, salt, 64);
+    const esperado = Buffer.from(esperadoHex, 'hex');
+    if (derivado.length !== esperado.length) return false;
+    return crypto.timingSafeEqual(derivado, esperado);
+  } catch {
+    return false;
+  }
+}
+
+export function hashToken(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
+
+export function gerarTokenAleatorio(): string {
+  return crypto.randomBytes(32).toString('base64url');
 }
 
 export function criarTokenSessao(payload: Omit<SessaoPayload, 'exp'>): string {
@@ -88,6 +122,50 @@ export function lerCookies(req: IncomingMessage): Record<string, string> {
 export function obterSessaoRequest(req: IncomingMessage): SessaoPayload | null {
   const cookies = lerCookies(req);
   return verificarTokenSessao(cookies[COOKIE_NAME]);
+}
+
+/**
+ * Confere a sessão e valida no banco se o usuário continua ativo a cada requisição.
+ * Usuários desativados perdem o acesso imediatamente na requisição seguinte.
+ */
+export async function obterSessaoAtiva(
+  req: IncomingMessage,
+  pool: Pool,
+): Promise<SessaoPayload | null> {
+  const sessao = obterSessaoRequest(req);
+  if (!sessao) return null;
+
+  if (UUID_REGEX.test(sessao.sub)) {
+    const { rows } = await pool.query<{
+      id: string;
+      nome: string;
+      papel: Papel;
+      ativo: boolean;
+    }>('select id, nome, papel, ativo from public.usuarios where id = $1', [sessao.sub]);
+    const usuario = rows[0];
+    if (!usuario || !usuario.ativo) {
+      return null;
+    }
+    return {
+      sub: usuario.id,
+      papel: usuario.papel,
+      nome: usuario.nome,
+      exp: sessao.exp,
+      acessoAntigo: false,
+    };
+  }
+
+  // Conta de transição (senha única do engenheiro)
+  if (sessao.sub === 'engenheiro-celesc') {
+    if (!process.env.ENGENHEIRO_PASSWORD) return null;
+    return {
+      ...sessao,
+      nome: 'Engenheiro (acesso antigo)',
+      acessoAntigo: true,
+    };
+  }
+
+  return sessao;
 }
 
 export function definirCookieSessao(res: ServerResponse, token: string): void {
@@ -158,4 +236,13 @@ export function verificarTokenDownload(
   } catch {
     return false;
   }
+}
+
+export function chaveRateLimit(req: IncomingMessage, escopo: string, identificador = ''): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  const ip = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim() || 'local';
+  return crypto
+    .createHash('sha256')
+    .update(`rl:${escopo}:${ip}:${identificador.trim().toLowerCase()}`)
+    .digest('hex');
 }

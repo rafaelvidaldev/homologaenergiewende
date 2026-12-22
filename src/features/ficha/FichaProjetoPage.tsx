@@ -1279,7 +1279,8 @@ export function FichaProjetoPage() {
                             </div>
                             <span className="text-texto/60">
                               {formatarDataHora(h.created_at)} ·{' '}
-                              {h.autor_papel === 'engenheiro' ? 'Engenheiro' : 'EnergieWende'}
+                              {h.autor_nome ||
+                                (h.autor_papel === 'engenheiro' ? 'Engenheiro' : 'EnergieWende')}
                             </span>
                           </div>
                           {h.comentario && (

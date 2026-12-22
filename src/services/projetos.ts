@@ -1,6 +1,7 @@
 import { LABEL_STATUS_HOMOLOGACAO } from '@/domain/formatadores';
 import type { DemarcacaoMapa } from '@/domain/geometria';
 import type {
+  AcessoAnexoRegistro,
   CategoriaAnexo,
   ChecklistEngenheiro,
   ClassificacaoUc,
@@ -34,6 +35,7 @@ export interface ProjetoDetalheCompleto {
   anexos: ProjetoAnexo[];
   historico: ProjetoHistorico[];
   revisoes?: ProjetoRevisao[];
+  acessosAnexos?: AcessoAnexoRegistro[];
 }
 
 export interface ProjetoSalvarPayload {

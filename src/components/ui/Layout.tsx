@@ -53,6 +53,18 @@ export function LayoutAdmin({ children }: { children: ReactNode }) {
               >
                 Equipamentos
               </NavLink>
+              <NavLink
+                to="/admin/usuarios"
+                className={({ isActive }) =>
+                  `rounded-[12px] px-3 py-2 text-sm font-semibold transition-colors ${
+                    isActive
+                      ? 'bg-nevoa text-azul'
+                      : 'text-texto/75 hover:bg-nevoa/60 hover:text-azul'
+                  }`
+                }
+              >
+                Usuários
+              </NavLink>
             </nav>
           </div>
 

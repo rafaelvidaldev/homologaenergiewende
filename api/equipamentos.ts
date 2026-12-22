@@ -1,16 +1,15 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { obterSessaoRequest } from './_lib/auth.js';
+import { obterSessaoAtiva } from './_lib/auth.js';
 import { getPool } from './_lib/db.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  const sessao = obterSessaoRequest(req);
+  const pool = getPool();
+  const sessao = await obterSessaoAtiva(req, pool);
   if (!sessao) {
     return res.status(401).json({ error: 'Não autenticado.' });
   }
-
-  const pool = getPool();
 
   try {
     if (req.method === 'GET') {

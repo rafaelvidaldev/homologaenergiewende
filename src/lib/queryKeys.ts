@@ -34,4 +34,8 @@ export const queryKeys = {
     all: ['anexos'] as const,
     porProjeto: (projetoId: string) => [...queryKeys.anexos.all, 'projeto', projetoId] as const,
   },
+  usuarios: {
+    all: ['usuarios'] as const,
+    lista: () => [...queryKeys.usuarios.all, 'lista'] as const,
+  },
 } as const;

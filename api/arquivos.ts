@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import {
   criarTokenDownload,
-  obterSessaoRequest,
+  obterSessaoAtiva,
   verificarTokenDownload,
 } from './_lib/auth.js';
 import { getPool } from './_lib/db.js';
@@ -90,7 +90,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(400).json({ error: 'Caminho do arquivo não informado.' });
       }
 
-      const sessao = obterSessaoRequest(req);
+      const sessao = await obterSessaoAtiva(req, pool);
       const tokenValido = verificarTokenDownload(token, path);
       if (!sessao && !tokenValido) {
         return res.status(401).json({ error: 'Link expirado ou sem permissão.' });
@@ -133,7 +133,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return;
     }
 
-    const sessao = obterSessaoRequest(req);
+    const sessao = await obterSessaoAtiva(req, pool);
     if (!sessao) {
       return res.status(401).json({ error: 'Não autenticado.' });
     }
@@ -147,26 +147,79 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       if (action === 'assinar') {
         const path = String(body.path ?? '');
+        const acaoRaw = String(body.acao ?? 'baixar');
+        const acao =
+          acaoRaw === 'visualizar' || acaoRaw === 'zip' ? acaoRaw : 'baixar';
         if (!path) {
           return res.status(400).json({ error: 'Caminho não informado.' });
         }
 
-        if (sessao.papel === 'engenheiro' && path.startsWith('projetos/')) {
-          const projetoIdDoPath = path.split('/')[1] ?? '';
-          if (UUID_REGEX.test(projetoIdDoPath)) {
-            const check = await pool.query('select status from public.projetos where id = $1', [
-              projetoIdDoPath,
-            ]);
-            if (!check.rows[0] || check.rows[0].status === 'rascunho') {
-              return res.status(403).json({ error: 'Sem permissão para este arquivo.' });
-            }
+        let projetoIdDoPath: string | null = null;
+        if (path.startsWith('projetos/')) {
+          const candidato = path.split('/')[1] ?? '';
+          if (UUID_REGEX.test(candidato)) {
+            projetoIdDoPath = candidato;
           }
         }
+
+        if (sessao.papel === 'engenheiro' && projetoIdDoPath) {
+          const check = await pool.query('select status from public.projetos where id = $1', [
+            projetoIdDoPath,
+          ]);
+          if (!check.rows[0] || check.rows[0].status === 'rascunho') {
+            return res.status(403).json({ error: 'Sem permissão para este arquivo.' });
+          }
+        }
+
+        const anexoRes = await pool.query<{ id: string; projeto_id: string }>(
+          'select id, projeto_id from public.projeto_anexos where path = $1 limit 1',
+          [path],
+        );
+        const anexoReg = anexoRes.rows[0];
+        const projetoIdLog = anexoReg?.projeto_id ?? projetoIdDoPath;
+
+        await pool.query(
+          `insert into public.acessos_anexos (
+            projeto_id, anexo_id, path, acao, usuario_id, usuario_nome, papel
+          ) values ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            projetoIdLog,
+            anexoReg?.id ?? null,
+            path,
+            acao,
+            sessao.sub,
+            sessao.nome,
+            sessao.papel,
+          ],
+        );
 
         const token = criarTokenDownload(path, sessao.papel);
         return res.status(200).json({
           url: `/api/arquivos?path=${encodeURIComponent(path)}&token=${encodeURIComponent(token)}`,
         });
+      }
+
+      if (action === 'registrar_zip') {
+        const projetoId = String(body.projetoId ?? '');
+        if (!UUID_REGEX.test(projetoId)) {
+          return res.status(400).json({ error: 'Projeto inválido.' });
+        }
+        if (sessao.papel === 'engenheiro') {
+          const check = await pool.query('select status from public.projetos where id = $1', [
+            projetoId,
+          ]);
+          if (!check.rows[0] || check.rows[0].status === 'rascunho') {
+            return res.status(403).json({ error: 'Sem permissão para este projeto.' });
+          }
+        }
+
+        await pool.query(
+          `insert into public.acessos_anexos (
+            projeto_id, anexo_id, path, acao, usuario_id, usuario_nome, papel
+          ) values ($1, null, $2, 'zip', $3, $4, $5)`,
+          [projetoId, `projetos/${projetoId}/pacote.zip`, sessao.sub, sessao.nome, sessao.papel],
+        );
+        return res.status(201).json({ ok: true });
       }
 
       // --- Upload em chunks (suporta até 10 MB sem estourar o limite de 4.5 MB por request da Vercel) ---

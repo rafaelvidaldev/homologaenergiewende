@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import { obterSessaoRequest } from './_lib/auth.js';
+import { obterSessaoAtiva } from './_lib/auth.js';
 import { getPool } from './_lib/db.js';
 import { validarEnvioServidor, type ItemServidorValidacao } from './_lib/validacao.js';
 
@@ -165,12 +165,11 @@ function validarBeneficiarias(raw: unknown): string | null {
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  const sessao = obterSessaoRequest(req);
+  const pool = getPool();
+  const sessao = await obterSessaoAtiva(req, pool);
   if (!sessao) {
     return res.status(401).json({ error: 'Não autenticado.' });
   }
-
-  const pool = getPool();
   const id = typeof req.query.id === 'string' ? req.query.id : '';
 
   if (id && !UUID_REGEX.test(id)) {
@@ -192,7 +191,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           return res.status(404).json({ error: 'Projeto não encontrado.' });
         }
 
-        const [itensRes, anexosRes, histRes, revRes] = await Promise.all([
+        const [itensRes, anexosRes, histRes, revRes, acessosRes] = await Promise.all([
           pool.query(
             'select id, projeto_id, equipamento_id, quantidade, snapshot, created_at from public.projeto_itens where projeto_id = $1 order by created_at asc',
             [id],
@@ -202,13 +201,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             [id],
           ),
           pool.query(
-            'select id, projeto_id, status_anterior, status_novo, comentario, autor_papel, created_at from public.projeto_historico where projeto_id = $1 order by created_at desc',
+            'select id, projeto_id, status_anterior, status_novo, comentario, autor_papel, autor_nome, created_at from public.projeto_historico where projeto_id = $1 order by created_at desc',
             [id],
           ),
           pool.query(
             'select id, projeto_id, versao, autor_nome, autor_papel, campos_alterados, resumo, visto_engenheiro, created_at from public.projeto_revisoes where projeto_id = $1 order by versao desc',
             [id],
           ),
+          sessao.papel === 'admin'
+            ? pool.query(
+                `select id, projeto_id, anexo_id, path, acao, usuario_id, usuario_nome, papel, created_at
+                 from public.acessos_anexos
+                 where projeto_id = $1
+                 order by created_at desc
+                 limit 100`,
+                [id],
+              )
+            : Promise.resolve({ rows: [] }),
         ]);
 
         return res.status(200).json({
@@ -217,6 +226,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           anexos: anexosRes.rows,
           historico: histRes.rows,
           revisoes: revRes.rows,
+          ...(sessao.papel === 'admin' ? { acessosAnexos: acessosRes.rows } : {}),
         });
       }
 
@@ -344,9 +354,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const criado = insertRes.rows[0];
 
         await client.query(
-          `insert into public.projeto_historico (projeto_id, status_anterior, status_novo, comentario, autor_papel)
-           values ($1, null, 'rascunho', null, 'admin')`,
-          [criado.id],
+          `insert into public.projeto_historico (projeto_id, status_anterior, status_novo, comentario, autor_papel, autor_nome)
+           values ($1, null, 'rascunho', null, 'admin', $2)`,
+          [criado.id, sessao.nome],
         );
 
         for (const item of itens) {
@@ -489,9 +499,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           );
 
           await client.query(
-            `insert into public.projeto_historico (projeto_id, status_anterior, status_novo, comentario, autor_papel)
-             values ($1, $2, $2, $3, 'admin')`,
-            [id, anterior.status, resumo],
+            `insert into public.projeto_historico (projeto_id, status_anterior, status_novo, comentario, autor_papel, autor_nome)
+             values ($1, $2, $2, $3, 'admin', $4)`,
+            [id, anterior.status, resumo, sessao.nome],
           );
         }
 
@@ -620,9 +630,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
           if (atual.status !== novoStatus || comentario) {
             await client.query(
-              `insert into public.projeto_historico (projeto_id, status_anterior, status_novo, comentario, autor_papel)
-               values ($1, $2, $3, $4, $5)`,
-              [id, atual.status, novoStatus, comentario, sessao.papel],
+              `insert into public.projeto_historico (projeto_id, status_anterior, status_novo, comentario, autor_papel, autor_nome)
+               values ($1, $2, $3, $4, $5, $6)`,
+              [id, atual.status, novoStatus, comentario, sessao.papel, sessao.nome],
             );
           }
 
@@ -714,9 +724,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
           if (atual.status !== novoStatus) {
             await client.query(
-              `insert into public.projeto_historico (projeto_id, status_anterior, status_novo, comentario, autor_papel)
-               values ($1, $2, $3, null, 'admin')`,
-              [id, atual.status, novoStatus],
+              `insert into public.projeto_historico (projeto_id, status_anterior, status_novo, comentario, autor_papel, autor_nome)
+               values ($1, $2, $3, null, 'admin', $4)`,
+              [id, atual.status, novoStatus, sessao.nome],
             );
           }
 

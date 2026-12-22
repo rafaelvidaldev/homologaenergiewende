@@ -83,7 +83,7 @@ export function AnexoCard({ anexo, podeExcluir = false, onExcluir }: AnexoCardPr
     }
     setCarregandoUrl(true);
     try {
-      const url = thumbUrl || (await obterUrlAssinada(anexo.path));
+      const url = await obterUrlAssinada(anexo.path, 'visualizar');
       setZoom(1);
       setLightboxUrl(url);
     } catch {
@@ -96,7 +96,7 @@ export function AnexoCard({ anexo, podeExcluir = false, onExcluir }: AnexoCardPr
   async function handleBaixar() {
     setCarregandoUrl(true);
     try {
-      const url = await obterUrlAssinada(anexo.path);
+      const url = await obterUrlAssinada(anexo.path, 'baixar');
       window.open(url, '_blank', 'noopener,noreferrer');
     } catch {
       toast.error('Não foi possível gerar o link do anexo.');

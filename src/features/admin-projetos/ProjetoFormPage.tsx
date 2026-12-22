@@ -2409,7 +2409,8 @@ export function ProjetoFormPage() {
                             </div>
                             <span className="text-texto/60">
                               {formatarDataHora(h.created_at)} ·{' '}
-                              {h.autor_papel === 'engenheiro' ? 'Engenheiro' : 'Admin'}
+                              {h.autor_nome ||
+                                (h.autor_papel === 'engenheiro' ? 'Engenheiro' : 'Admin')}
                             </span>
                           </div>
                           {h.comentario && <p className="mt-1 text-texto">{h.comentario}</p>}
@@ -2447,6 +2448,42 @@ export function ProjetoFormPage() {
                           </ul>
                         </li>
                       ))}
+                    </ol>
+                  </div>
+                )}
+
+                {detalhe.acessosAnexos && detalhe.acessosAnexos.length > 0 && (
+                  <div className="mt-5">
+                    <h3 className="text-xs font-bold tracking-wide text-azul uppercase">
+                      Registro de acessos aos anexos ({detalhe.acessosAnexos.length})
+                    </h3>
+                    <ol className="mt-2.5 max-h-64 space-y-2 overflow-y-auto pr-1">
+                      {detalhe.acessosAnexos.map((ac) => {
+                        const nomeArquivo = ac.path.split('/').pop() ?? ac.path;
+                        const labelAcao =
+                          ac.acao === 'visualizar'
+                            ? 'Visualizou'
+                            : ac.acao === 'zip'
+                              ? 'Baixou (.zip)'
+                              : 'Baixou';
+                        return (
+                          <li
+                            key={ac.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-linha bg-white px-3 py-2 text-xs"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <span className="font-semibold text-azul">{ac.usuario_nome}</span>{' '}
+                              <span className="text-texto/75">· {labelAcao}</span>{' '}
+                              <span className="font-mono text-[11px] text-texto/80">
+                                {nomeArquivo}
+                              </span>
+                            </div>
+                            <span className="text-texto/60">
+                              {formatarDataHora(ac.created_at)}
+                            </span>
+                          </li>
+                        );
+                      })}
                     </ol>
                   </div>
                 )}

@@ -1,7 +1,11 @@
 import JSZip from 'jszip';
 import { gerarFichaCompleta } from '@/domain/fichaTexto';
 import type { Projeto, ProjetoAnexo, ProjetoItem } from '@/domain/types';
-import { baixarBlobAssinado, sanitizarNomeArquivo } from '@/services/anexos';
+import {
+  baixarBlobAssinado,
+  registrarDownloadZip,
+  sanitizarNomeArquivo,
+} from '@/services/anexos';
 
 export interface ProgressoZip {
   atual: number;
@@ -69,7 +73,7 @@ export async function baixarTudoZip(
       mensagem: `Baixando ${anexo.nome_original}...`,
     });
 
-    const blob = await baixarBlobAssinado(anexo.path);
+    const blob = await baixarBlobAssinado(anexo.path, 'zip');
     const nomeBase = sanitizarNomeArquivo(anexo.nome_original);
     const chave = `${anexo.categoria}/${nomeBase}`;
     const repeticao = nomesUsadosPorPasta.get(chave) ?? 0;
@@ -88,7 +92,7 @@ export async function baixarTudoZip(
       mensagem: `Baixando ${doc.destino}...`,
     });
 
-    const blob = await baixarBlobAssinado(doc.path);
+    const blob = await baixarBlobAssinado(doc.path, 'zip');
     zip.file(doc.destino, blob);
     concluidos += 1;
   }
@@ -98,6 +102,8 @@ export async function baixarTudoZip(
     total: totalArquivos,
     mensagem: 'Compactando arquivo .zip...',
   });
+
+  await registrarDownloadZip(projeto.id).catch(() => undefined);
 
   const conteudo = await zip.generateAsync({ type: 'blob' });
   const nomeZip = `${projeto.codigo}_${formatarNomePastaCliente(projeto.nome)}.zip`;

@@ -5,6 +5,7 @@ export interface PerfilUsuario {
   id: string;
   papel: Papel;
   nome: string;
+  acessoAntigo?: boolean;
 }
 
 export interface SessaoAutenticada {
@@ -31,6 +32,20 @@ export async function entrarEngenheiro(senha: string): Promise<SessaoAutenticada
   });
   if (!data.sessao) {
     throw new Error('Senha incorreta. Tente de novo.');
+  }
+  return data.sessao;
+}
+
+export async function entrarIndividual(
+  email: string,
+  senha: string,
+): Promise<SessaoAutenticada> {
+  const data = await apiRequest<AuthResponse>('/api/auth', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'login', email: email.trim(), senha }),
+  });
+  if (!data.sessao) {
+    throw new Error('E-mail ou senha incorretos.');
   }
   return data.sessao;
 }

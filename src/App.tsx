@@ -3,6 +3,7 @@ import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-rou
 import { validarEnv } from '@/lib/env';
 import { SkeletonBloco } from '@/components/ui/EstadoVazio';
 import { AuthProvider, useAuth } from '@/features/auth/AuthContext';
+import { DefinirSenhaPage } from '@/features/auth/DefinirSenhaPage';
 import { EntrarAdminPage } from '@/features/auth/EntrarAdminPage';
 import { EntrarEngenheiroPage } from '@/features/auth/EntrarEngenheiroPage';
 import { RotaProtegida } from '@/features/auth/RotaProtegida';
@@ -21,6 +22,11 @@ const ProjetoFormPage = lazy(() =>
 const EquipamentosPage = lazy(() =>
   import('@/features/admin-equipamentos/EquipamentosPage').then((m) => ({
     default: m.EquipamentosPage,
+  })),
+);
+const UsuariosPage = lazy(() =>
+  import('@/features/admin-usuarios/UsuariosPage').then((m) => ({
+    default: m.UsuariosPage,
   })),
 );
 const PainelEngenheiroPage = lazy(() =>
@@ -84,6 +90,7 @@ const router = createBrowserRouter([
       { path: '/', element: <RedirecionarRaiz /> },
       { path: '/entrar', element: <EntrarEngenheiroPage /> },
       { path: '/admin/entrar', element: <EntrarAdminPage /> },
+      { path: '/definir-senha', element: <DefinirSenhaPage /> },
 
       // Rotas exclusivas do Admin
       {
@@ -122,6 +129,16 @@ const router = createBrowserRouter([
           <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
             <ComSuspense>
               <EquipamentosPage />
+            </ComSuspense>
+          </RotaProtegida>
+        ),
+      },
+      {
+        path: '/admin/usuarios',
+        element: (
+          <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
+            <ComSuspense>
+              <UsuariosPage />
             </ComSuspense>
           </RotaProtegida>
         ),

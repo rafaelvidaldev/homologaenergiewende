@@ -3,38 +3,69 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff } from 'lucide-react';
 import { Botao } from '@/components/ui/Botao';
 import { Rodape } from '@/components/ui/EstadoVazio';
-import { entrarEngenheiro } from '@/services/auth';
+import { AbasDeslizantes } from '@/components/ui/MicroInteracoes';
+import { entrarEngenheiro, entrarIndividual } from '@/services/auth';
 import { useAuth } from './AuthContext';
+
+type ModoLoginEngenheiro = 'individual' | 'legado';
 
 export function EntrarEngenheiroPage() {
   const { sessao, definirSessao } = useAuth();
   const navigate = useNavigate();
 
+  const [modo, setModo] = useState<ModoLoginEngenheiro>('individual');
+  const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
   if (sessao) {
-    return <Navigate to="/painel" replace />;
+    return <Navigate to={sessao.perfil.papel === 'admin' ? '/admin' : '/painel'} replace />;
   }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setErro(null);
 
-    if (!senha.trim()) {
-      setErro('Senha incorreta. Tente de novo.');
+    if (modo === 'legado') {
+      if (!senha.trim()) {
+        setErro('Senha incorreta. Tente de novo.');
+        return;
+      }
+      setEnviando(true);
+      try {
+        const novaSessao = await entrarEngenheiro(senha);
+        definirSessao(novaSessao);
+        navigate('/painel', { replace: true });
+      } catch (err) {
+        setErro(
+          err instanceof Error && err.message.includes('Muitas tentativas')
+            ? err.message
+            : 'Senha incorreta. Tente de novo.',
+        );
+      } finally {
+        setEnviando(false);
+      }
+      return;
+    }
+
+    if (!email.trim() || !senha.trim()) {
+      setErro('E-mail ou senha incorretos.');
       return;
     }
 
     setEnviando(true);
     try {
-      const novaSessao = await entrarEngenheiro(senha);
+      const novaSessao = await entrarIndividual(email, senha);
       definirSessao(novaSessao);
-      navigate('/painel', { replace: true });
-    } catch {
-      setErro('Senha incorreta. Tente de novo.');
+      navigate(novaSessao.perfil.papel === 'admin' ? '/admin' : '/painel', { replace: true });
+    } catch (err) {
+      setErro(
+        err instanceof Error && err.message.includes('Muitas tentativas')
+          ? err.message
+          : 'E-mail ou senha incorretos.',
+      );
     } finally {
       setEnviando(false);
     }
@@ -44,7 +75,7 @@ export function EntrarEngenheiroPage() {
     <div className="flex min-h-dvh flex-col bg-white text-texto">
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-12">
         <div className="rounded-[16px] border border-linha bg-nevoa p-6 sm:p-8">
-          <div className="mb-6 flex flex-col items-start">
+          <div className="mb-5 flex flex-col items-start">
             <img
               src="/logo-energiewende.png"
               alt="EnergieWende"
@@ -52,11 +83,44 @@ export function EntrarEngenheiroPage() {
             />
             <h1 className="mt-5 text-2xl font-bold text-azul">Homologação</h1>
             <p className="mt-1 text-sm text-texto/75">
-              Digite a senha de acesso para abrir os projetos enviados para homologação.
+              Entre com seu e-mail e senha individuais ou utilize a senha de acesso antigo.
             </p>
           </div>
 
+          <div className="mb-5">
+            <AbasDeslizantes
+              opcoes={[
+                { valor: 'individual' as ModoLoginEngenheiro, label: 'Acesso individual' },
+                { valor: 'legado' as ModoLoginEngenheiro, label: 'Senha única (antigo)' },
+              ]}
+              valor={modo}
+              onChange={(m) => {
+                setModo(m);
+                setErro(null);
+              }}
+              ariaLabel="Modo de acesso"
+            />
+          </div>
+
           <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+            {modo === 'individual' && (
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor="email-engenheiro" className="text-xs font-semibold text-texto">
+                  E-mail
+                </label>
+                <input
+                  id="email-engenheiro"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="seu@email.com"
+                  className="min-h-[44px] w-full rounded-[12px] border border-linha bg-white px-3.5 text-sm text-texto placeholder:text-texto/40 focus:border-azul focus:outline-none"
+                  autoFocus
+                />
+              </div>
+            )}
+
             <div className="flex flex-col gap-1.5">
               <label htmlFor="senha-engenheiro" className="text-xs font-semibold text-texto">
                 Senha
@@ -70,7 +134,7 @@ export function EntrarEngenheiroPage() {
                   onChange={(e) => setSenha(e.target.value)}
                   placeholder="Digite sua senha"
                   className="min-h-[44px] w-full rounded-[12px] border border-linha bg-white py-2 pr-12 pl-3.5 text-sm text-texto placeholder:text-texto/40 focus:border-azul focus:outline-none"
-                  autoFocus
+                  autoFocus={modo === 'legado'}
                 />
                 <button
                   type="button"
