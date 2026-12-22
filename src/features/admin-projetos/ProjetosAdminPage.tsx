@@ -5,6 +5,7 @@ import { ArrowRight, Clock, CloudOff, ExternalLink, MoreHorizontal, Plus, Trash2
 import { toast } from 'sonner';
 import { mascararDocumento } from '@/domain/documento';
 import {
+  exibirCodigoProjeto,
   formatarData,
   formatarDataHora,
   formatarNumero,
@@ -325,7 +326,7 @@ export function ProjetosAdminPage() {
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-mono text-xs font-semibold text-azul">
-                        {proj.codigo}
+                        {exibirCodigoProjeto(proj.codigo)}
                       </span>
                       <span className="inline-flex items-center gap-1 text-xs text-texto/65">
                         <Clock className="h-3.5 w-3.5" />
@@ -498,7 +499,7 @@ export function ProjetosAdminPage() {
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <span className="font-mono text-xs font-semibold text-azul">
-                        {projeto.codigo}
+                        {exibirCodigoProjeto(projeto.codigo)}
                       </span>
                       <h2 className="mt-0.5 text-base font-bold text-texto">
                         {projeto.nome || 'Sem nome informado'}

@@ -168,6 +168,12 @@ export const LABEL_CATEGORIA_ANEXO: Record<CategoriaAnexo, string> = {
   outro_engenharia: 'Outro (engenharia)',
 };
 
+export function exibirCodigoProjeto(codigo: string | null | undefined): string {
+  const texto = codigo?.trim() ?? '';
+  if (!texto || texto.startsWith('RASC-')) return 'Rascunho';
+  return texto;
+}
+
 export function classificarItemHistorico(item: {
   status_anterior: StatusHomologacao | null;
   status_novo: StatusHomologacao;

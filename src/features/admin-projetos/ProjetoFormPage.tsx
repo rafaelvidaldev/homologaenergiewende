@@ -21,6 +21,7 @@ import { toast } from 'sonner';
 import { formatarDocumento, limparDocumento } from '@/domain/documento';
 import {
   classificarItemHistorico,
+  exibirCodigoProjeto,
   formatarCep,
   formatarDataHora,
   formatarNumero,
@@ -102,6 +103,7 @@ import { AbasDeslizantes, BotaoSegurarConfirmar } from '@/components/ui/MicroInt
 import { Modal } from '@/components/ui/Modal';
 import { SeloDestaque, SeloStatus } from '@/components/ui/Selo';
 import { EquipamentoForm } from '@/features/admin-equipamentos/EquipamentoForm';
+import { ComboboxEquipamento } from './ComboboxEquipamento';
 import { MapaLocalizacao } from './MapaLocalizacao';
 import { SecaoCreditosEnergia } from './SecaoCreditosEnergia';
 
@@ -182,11 +184,6 @@ export function ProjetoFormPage() {
   const [observacoes, setObservacoes] = useState('');
 
   const [itens, setItens] = useState<ItemProjetoInput[]>([]);
-  const [buscaEquipamento, setBuscaEquipamento] = useState<Record<TipoEquipamento, string>>({
-    modulo: '',
-    inversor: '',
-    bateria: '',
-  });
   const [selecionadoEquipamento, setSelecionadoEquipamento] = useState<
     Record<TipoEquipamento, string>
   >({
@@ -842,15 +839,19 @@ export function ProjetoFormPage() {
     setItens((prev) => prev.filter((i) => i.equipamento_id !== equipamentoId));
   }
 
-  async function handleArquivosSelecionados(fileList: FileList | null) {
+  async function handleArquivosSelecionados(
+    fileList: FileList | null,
+    categoriaForcada?: CategoriaAnexoAdmin,
+  ) {
     if (!fileList || fileList.length === 0) return;
     const arquivos = Array.from(fileList);
+    const categoria = categoriaForcada ?? categoriaUpload;
 
     if (online && projetoIdRef.current && !projetoJaEnviado) {
       setEnviandoAnexo(true);
       try {
         for (const file of arquivos) {
-          await adicionarAnexoProjeto(projetoIdRef.current, categoriaUpload, file, 'admin');
+          await adicionarAnexoProjeto(projetoIdRef.current, categoria, file, 'admin');
         }
         await queryClient.invalidateQueries({
           queryKey: queryKeys.projetos.detalhe(projetoIdRef.current),
@@ -866,7 +867,7 @@ export function ProjetoFormPage() {
     } else {
       const novos: AnexoOfflineFila[] = [];
       for (const file of arquivos) {
-        const salvo = await enfileirarAnexoOffline(chaveLocalRef.current, categoriaUpload, file);
+        const salvo = await enfileirarAnexoOffline(chaveLocalRef.current, categoria, file);
         novos.push(salvo);
       }
       setAnexosOffline((prev) => [...prev, ...novos]);
@@ -1140,6 +1141,32 @@ export function ProjetoFormPage() {
     }
   }
 
+  const progressoPorSecao = useMemo(() => {
+    const payload = montarPayload();
+    const pendencias = validarParaEnvio(payload, itens, []);
+    const erros = pendencias.erros;
+    const contar = (campos: readonly string[]) =>
+      erros.filter((e) => campos.includes(e.campo)).length;
+
+    const anexosCats = new Set<string>([
+      ...(detalhe?.anexos ?? []).map((a) => a.categoria),
+      ...anexosOffline.map((a) => a.categoria),
+    ]);
+    const fixosAnexos = ['fatura', 'documento_cliente', 'procuracao', 'foto_padrao'].filter(
+      (c) => anexosCats.has(c),
+    ).length;
+
+    return {
+      'secao-cliente': contar(['nome', 'documento', 'data_nascimento', 'email', 'telefone']),
+      'secao-uc': contar(['numero_uc', 'tipo_ligacao']),
+      'secao-endereco': contar(['cep', 'logradouro', 'numero', 'bairro', 'cidade', 'uf', 'coordenadas']),
+      'secao-instalacao': contar(['tipo_instalacao', 'tipo_telhado']),
+      'secao-equipamentos': contar(['equipamentos_modulos', 'equipamentos_inversores']),
+      'secao-anexos': fixosAnexos,
+      'secao-recado': 0,
+    };
+  }, [montarPayload, itens, detalhe?.anexos, anexosOffline]);
+
   if (id && carregandoDetalhe) {
     return (
       <LayoutAdmin>
@@ -1152,6 +1179,7 @@ export function ProjetoFormPage() {
   }
 
   const projetoAtual = detalhe?.projeto;
+  const codigoExibidoTopo = projetoAtual ? exibirCodigoProjeto(projetoAtual.codigo) : null;
   const motivoWhatsApp = projetoAtual?.status === 'pendencia'
     ? 'pendencia_resolvida'
     : projetoAtual?.editado_apos_envio
@@ -1264,7 +1292,11 @@ export function ProjetoFormPage() {
             </Link>
             <div className="flex flex-wrap items-center gap-3">
               <h1 className="text-2xl font-bold text-azul">
-                {projetoAtual ? `Projeto ${projetoAtual.codigo}` : 'Novo projeto'}
+                {codigoExibidoTopo
+                  ? codigoExibidoTopo === 'Rascunho'
+                    ? 'Rascunho de projeto'
+                    : `Projeto ${codigoExibidoTopo}`
+                  : 'Novo projeto'}
               </h1>
               {projetoAtual && <SeloStatus status={projetoAtual.status} />}
               {projetoAtual?.editado_apos_envio && (
@@ -1305,16 +1337,42 @@ export function ProjetoFormPage() {
           aria-label="Seções do cadastro"
           className="no-print ew-scroll-mask flex gap-1.5 overflow-x-auto px-2 pb-1"
         >
-          {SECOES_NAVEGACAO.map((sec) => (
-            <button
-              key={sec.id}
-              type="button"
-              onClick={() => rolarAteCampo(sec.id)}
-              className="shrink-0 cursor-pointer rounded-[10px] border border-linha bg-nevoa px-3 py-1.5 text-xs font-semibold text-azul hover:border-azul hover:bg-white"
-            >
-              {sec.label}
-            </button>
-          ))}
+          {SECOES_NAVEGACAO.map((sec) => {
+            const faltam = progressoPorSecao[sec.id];
+            const ehObrigatoria = sec.id !== 'secao-anexos' && sec.id !== 'secao-recado';
+            const textoStatus = ehObrigatoria
+              ? faltam === 0
+                ? 'completa'
+                : faltam === 1
+                  ? 'falta 1'
+                  : `faltam ${faltam}`
+              : sec.id === 'secao-anexos'
+                ? `${faltam}/4`
+                : 'opcional';
+            return (
+              <button
+                key={sec.id}
+                type="button"
+                onClick={() => rolarAteCampo(sec.id)}
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[10px] border px-3 py-1.5 text-xs font-semibold transition-colors hover:border-azul hover:bg-white ${
+                  ehObrigatoria && faltam === 0
+                    ? 'border-azul/30 bg-azul/5 text-azul'
+                    : 'border-linha bg-nevoa text-azul'
+                }`}
+              >
+                <span>{sec.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                    ehObrigatoria && faltam > 0
+                      ? 'bg-sol-claro text-texto'
+                      : 'bg-white text-azul/80'
+                  }`}
+                >
+                  {textoStatus}
+                </span>
+              </button>
+            );
+          })}
         </nav>
 
         {/* Lista de pendências de validação ao tentar enviar */}
@@ -1858,12 +1916,7 @@ export function ProjetoFormPage() {
                   },
                 ]
               ).map(({ tipo, idAncora, titulo }) => {
-                const opcoes = catalogo.filter((eq) => {
-                  if (eq.tipo !== tipo) return false;
-                  const termo = buscaEquipamento[tipo].trim().toLowerCase();
-                  if (!termo) return true;
-                  return `${eq.marca} ${eq.modelo} ${eq.codigo ?? ''}`.toLowerCase().includes(termo);
-                });
+                const opcoes = catalogo.filter((eq) => eq.tipo === tipo);
                 const itensDoTipo = itens.filter((i) => i.snapshot.tipo === tipo);
                 const erroSecao = errosPorCampo.get(idAncora);
 
@@ -1893,41 +1946,15 @@ export function ProjetoFormPage() {
                     {erroSecao && <p className="mb-2 text-xs font-medium text-red-700">{erroSecao}</p>}
 
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
-                      <input
-                        type="search"
-                        value={buscaEquipamento[tipo]}
-                        onChange={(e) =>
-                          setBuscaEquipamento((prev) => ({ ...prev, [tipo]: e.target.value }))
+                      <ComboboxEquipamento
+                        opcoes={opcoes}
+                        valor={selecionadoEquipamento[tipo]}
+                        onChange={(eqId) =>
+                          setSelecionadoEquipamento((prev) => ({ ...prev, [tipo]: eqId }))
                         }
-                        placeholder="Filtrar marca ou modelo..."
-                        aria-label={`Filtrar ${titulo}`}
-                        className="min-h-[40px] rounded-[12px] border border-linha bg-white px-3 text-sm sm:col-span-4"
+                        ariaLabel={`Buscar e selecionar ${titulo}`}
+                        placeholder={`Buscar ${titulo.toLowerCase()} por marca, modelo ou código...`}
                       />
-
-                      <select
-                        value={selecionadoEquipamento[tipo]}
-                        onChange={(e) =>
-                          setSelecionadoEquipamento((prev) => ({ ...prev, [tipo]: e.target.value }))
-                        }
-                        aria-label={`Selecionar ${titulo}`}
-                        className="min-h-[40px] rounded-[12px] border border-linha bg-white px-3 text-sm sm:col-span-5"
-                      >
-                        <option value="">Selecione do catálogo...</option>
-                        {opcoes.map((eq) => (
-                          <option key={eq.id} value={eq.id}>
-                            {eq.marca} {eq.modelo}
-                            {eq.potencia_wp
-                              ? ` (${formatarNumeroFlexivel(Number(eq.potencia_wp))} Wp)`
-                              : ''}
-                            {eq.tipo === 'inversor' && eq.potencia_nominal_kw
-                              ? ` (${formatarNumeroFlexivel(Number(eq.potencia_nominal_kw))} kW)`
-                              : ''}
-                            {eq.capacidade_kwh
-                              ? ` (${formatarNumeroFlexivel(Number(eq.capacidade_kwh))} kWh)`
-                              : ''}
-                          </option>
-                        ))}
-                      </select>
 
                       <input
                         type="number"
@@ -2085,10 +2112,76 @@ export function ProjetoFormPage() {
           subtitulo="Aceita PDF, XLSX, XLS, CSV, JPG, PNG, WEBP e HEIC até 10 MB por arquivo. Fotos tiradas em campo sem internet ficam salvas no aparelho até a sincronização."
         >
           <div className="space-y-4">
+            {/* Lista fixa de documentos recomendados com envio individual */}
+            <div className="space-y-2 rounded-[12px] border border-linha bg-nevoa/60 p-3.5">
+              <p className="text-xs font-bold text-azul">
+                Documentos recomendados (não bloqueiam o envio se faltarem)
+              </p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {(
+                  [
+                    'fatura',
+                    'documento_cliente',
+                    'procuracao',
+                    'foto_padrao',
+                  ] as CategoriaAnexoAdmin[]
+                ).map((cat) => {
+                  const qtdSalvos = (detalhe?.anexos ?? []).filter(
+                    (a) => a.categoria === cat,
+                  ).length;
+                  const qtdFila = anexosOffline.filter((a) => a.categoria === cat).length;
+                  const totalCat = qtdSalvos + qtdFila;
+                  const anexado = totalCat > 0;
+                  const inputId = `upload-fixo-${cat}`;
+
+                  return (
+                    <div
+                      key={cat}
+                      className={`flex items-center justify-between gap-2 rounded-[10px] border px-3 py-2.5 text-xs ${
+                        anexado
+                          ? 'border-azul/30 bg-white'
+                          : 'border-sol bg-sol-claro/40'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-texto">
+                          {LABEL_CATEGORIA_ANEXO[cat]}
+                        </p>
+                        <p className={anexado ? 'text-azul font-medium' : 'text-texto/75'}>
+                          {anexado
+                            ? `Anexado (${totalCat})`
+                            : 'Faltando'}
+                        </p>
+                      </div>
+                      <label
+                        htmlFor={inputId}
+                        className="inline-flex min-h-[34px] shrink-0 cursor-pointer items-center gap-1 rounded-[8px] border border-azul bg-white px-2.5 font-semibold text-azul hover:bg-nevoa"
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        {anexado ? 'Adicionar' : 'Enviar'}
+                      </label>
+                      <input
+                        id={inputId}
+                        type="file"
+                        multiple
+                        accept={ACCEPT_ANEXOS}
+                        className="sr-only"
+                        disabled={enviandoAnexo}
+                        onChange={(e) => {
+                          void handleArquivosSelecionados(e.target.files, cat);
+                          e.target.value = '';
+                        }}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <CampoSelect
                 id="categoria-anexo"
-                label="Categoria do arquivo"
+                label="Outros tipos de documento"
                 dica="Selecione o tipo de documento antes de anexar."
                 value={categoriaUpload}
                 onChange={(e) => setCategoriaUpload(e.target.value as CategoriaAnexoAdmin)}

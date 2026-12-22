@@ -32,6 +32,7 @@ async function main() {
     'db/schema.sql',
     'db/migration_0002_melhorias_engenharia.sql',
     'db/migration_0003_checklist_engenharia.sql',
+    'db/migration_0004_codigo_envio.sql',
   ];
 
   const client = new Client({
