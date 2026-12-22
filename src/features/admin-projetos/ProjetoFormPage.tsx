@@ -50,7 +50,9 @@ import {
   type UnidadeBeneficiaria,
 } from '@/domain/types';
 import {
+  validarCampoProjeto,
   validarParaEnvio,
+  validarQuantidadeEquipamento,
   type AvisoValidacaoEnvio,
   type ErroValidacaoEnvio,
 } from '@/domain/validacaoEnvio';
@@ -82,6 +84,7 @@ import {
   enviarProjetoParaEngenheiro,
   excluirAnexoProjeto,
   excluirRascunho,
+  geocodificarReversoNominatim,
   marcarVisto,
   montarLinkWhatsAppEngenheiro,
   obterProjetoDetalhe,
@@ -204,7 +207,13 @@ export function ProjetoFormPage() {
   const [tipoModalEq, setTipoModalEq] = useState<TipoEquipamento>('modulo');
 
   const [errosEnvio, setErrosEnvio] = useState<ErroValidacaoEnvio[]>([]);
+  const [errosCampoBlur, setErrosCampoBlur] = useState<Record<string, string>>({});
   const [avisosEnvio, setAvisosEnvio] = useState<AvisoValidacaoEnvio[]>([]);
+  const [modalAvisosAberto, setModalAvisosAberto] = useState(false);
+  const [erroQtdEquipamento, setErroQtdEquipamento] = useState<
+    Partial<Record<TipoEquipamento, string>>
+  >({});
+  const [erroCepConsulta, setErroCepConsulta] = useState<string | null>(null);
   const [salvandoManual, setSalvandoManual] = useState(false);
 
   // Controle de autosave, revisão e proteção contra saída
@@ -228,13 +237,19 @@ export function ProjetoFormPage() {
 
   const errosPorCampo = useMemo(() => {
     const mapa = new Map<string, string>();
+    for (const [k, v] of Object.entries(errosCampoBlur)) {
+      if (v) mapa.set(k, v);
+    }
     for (const err of errosEnvio) {
       if (!mapa.has(err.campo)) {
         mapa.set(err.campo, err.mensagem);
       }
     }
+    if (erroCepConsulta) {
+      mapa.set('cep', erroCepConsulta);
+    }
     return mapa;
-  }, [errosEnvio]);
+  }, [errosEnvio, errosCampoBlur, erroCepConsulta]);
 
   const montarPayload = useCallback((): ProjetoSalvarPayload => {
     const disjuntorNum = Number.parseInt(disjuntorGeralA, 10);
@@ -718,7 +733,26 @@ export function ProjetoFormPage() {
   // --------------------------------------------------------------------------
   // Handlers de preenchimento e ações
   // --------------------------------------------------------------------------
+  function validarCampoAoSair(campo: string, overrides?: Partial<ProjetoSalvarPayload>) {
+    const payload = { ...montarPayload(), ...overrides };
+    const erro = validarCampoProjeto(campo, payload);
+    setErrosCampoBlur((prev) => {
+      if (!erro) {
+        if (!(campo in prev)) return prev;
+        const copia = { ...prev };
+        delete copia[campo];
+        return copia;
+      }
+      return { ...prev, [campo]: erro };
+    });
+    if (!erro) {
+      setErrosEnvio((prev) => prev.filter((e) => e.campo !== campo));
+    }
+  }
+
   async function handleCepBlur() {
+    setErroCepConsulta(null);
+    validarCampoAoSair('cep');
     const digitos = limparDigitos(cep);
     if (digitos.length !== 8 || !online) return;
 
@@ -726,16 +760,20 @@ export function ProjetoFormPage() {
     try {
       const dados = await buscarCepViaCep(digitos);
       if (!dados) {
-        toast.error('CEP não encontrado.');
+        setErroCepConsulta('CEP não encontrado. Preencha o endereço manualmente.');
         return;
       }
       if (dados.logradouro) setLogradouro(dados.logradouro);
       if (dados.bairro) setBairro(dados.bairro);
       if (dados.localidade) setCidade(dados.localidade);
       if (dados.uf) setUf(dados.uf);
-      toast.success('Endereço preenchido pelo CEP.');
+      toast.success(
+        dados.logradouro
+          ? 'Endereço preenchido pelo CEP.'
+          : 'Cidade e UF preenchidas pelo CEP. Complete o restante manualmente.',
+      );
     } catch {
-      toast.error('Não foi possível consultar o CEP.');
+      setErroCepConsulta('Não foi possível consultar o CEP. Preencha o endereço manualmente.');
     } finally {
       setBuscandoCep(false);
     }
@@ -749,7 +787,16 @@ export function ProjetoFormPage() {
       return;
     }
 
-    const qtd = Math.max(1, Number.parseInt(qtdEquipamento[tipo] || '1', 10) || 1);
+    const validacaoQtd = validarQuantidadeEquipamento(qtdEquipamento[tipo]);
+    if (!validacaoQtd.valida || validacaoQtd.valor == null) {
+      const msg = validacaoQtd.erro ?? 'Informe uma quantidade inteira a partir de 1.';
+      setErroQtdEquipamento((prev) => ({ ...prev, [tipo]: msg }));
+      toast.error(msg);
+      return;
+    }
+    setErroQtdEquipamento((prev) => ({ ...prev, [tipo]: undefined }));
+
+    const qtd = validacaoQtd.valor;
     setItens((prev) => {
       const existenteIdx = prev.findIndex((i) => i.equipamento_id === eq.id);
       if (existenteIdx >= 0) {
@@ -770,13 +817,16 @@ export function ProjetoFormPage() {
     setQtdEquipamento((prev) => ({ ...prev, [tipo]: '1' }));
   }
 
-  function atualizarQuantidadeItem(equipamentoId: string, novaQtd: number) {
-    if (novaQtd <= 0) {
-      removerItem(equipamentoId);
+  function atualizarQuantidadeItem(equipamentoId: string, valorBruto: string) {
+    const validacao = validarQuantidadeEquipamento(valorBruto);
+    if (!validacao.valida || validacao.valor == null) {
+      toast.error(validacao.erro ?? 'Informe uma quantidade inteira a partir de 1.');
       return;
     }
     setItens((prev) =>
-      prev.map((i) => (i.equipamento_id === equipamentoId ? { ...i, quantidade: novaQtd } : i)),
+      prev.map((i) =>
+        i.equipamento_id === equipamentoId ? { ...i, quantidade: validacao.valor! } : i,
+      ),
     );
   }
 
@@ -955,36 +1005,8 @@ export function ProjetoFormPage() {
     toast.success('Revisão descartada.');
   }
 
-  async function handleEnviarParaEngenheiro() {
-    if (!online) {
-      toast.error('Você está offline. O rascunho está salvo localmente e pode ser enviado assim que a internet voltar.');
-      return;
-    }
-
-    const payload = montarPayload();
-    const anexosCombinados = [
-      ...(detalhe?.anexos ?? []).map((a) => ({ categoria: a.categoria })),
-      ...anexosOffline.map((p) => ({ categoria: p.categoria })),
-    ];
-
-    const validacao = validarParaEnvio(payload, itens, anexosCombinados);
-    setErrosEnvio(validacao.erros);
-    setAvisosEnvio(validacao.avisos);
-
-    if (!validacao.podeEnviar) {
-      toast.error('Complete os campos destacados antes de enviar ao engenheiro.');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
-
-    if (
-      !window.confirm(
-        'Enviar este projeto para o engenheiro agora? Ele ficará visível imediatamente no painel da engenharia.',
-      )
-    ) {
-      return;
-    }
-
+  async function executarEnvioFinal() {
+    setModalAvisosAberto(false);
     setSalvandoManual(true);
     try {
       const syncId = await sincronizarComServidor({
@@ -1002,6 +1024,53 @@ export function ProjetoFormPage() {
     } finally {
       setSalvandoManual(false);
     }
+  }
+
+  async function handleEnviarParaEngenheiro() {
+    if (!online) {
+      toast.error('Você está offline. O rascunho está salvo localmente e pode ser enviado assim que a internet voltar.');
+      return;
+    }
+
+    const payload = montarPayload();
+    const anexosCombinados = [
+      ...(detalhe?.anexos ?? []).map((a) => ({ categoria: a.categoria })),
+      ...anexosOffline.map((p) => ({ categoria: p.categoria })),
+    ];
+
+    let cidadeDoPino: string | null = null;
+    if (payload.latitude != null && payload.longitude != null && payload.cidade.trim()) {
+      const rev = await geocodificarReversoNominatim(payload.latitude, payload.longitude);
+      cidadeDoPino = rev?.cidade ?? null;
+    }
+
+    const validacao = validarParaEnvio(payload, itens, anexosCombinados, { cidadeDoPino });
+    setErrosEnvio(validacao.erros);
+    setAvisosEnvio(validacao.avisos);
+
+    if (!validacao.podeEnviar) {
+      toast.error('Revise os campos destacados antes de enviar ao engenheiro.');
+      const primeiro = validacao.erros[0];
+      if (primeiro) {
+        window.requestAnimationFrame(() => rolarAteCampo(primeiro.campo));
+      }
+      return;
+    }
+
+    if (validacao.avisos.length > 0) {
+      setModalAvisosAberto(true);
+      return;
+    }
+
+    if (
+      !window.confirm(
+        'Enviar este projeto para o engenheiro agora? Ele ficará visível imediatamente no painel da engenharia.',
+      )
+    ) {
+      return;
+    }
+
+    await executarEnvioFinal();
   }
 
   async function handleAlterarStatusAdmin() {
@@ -1288,6 +1357,7 @@ export function ProjetoFormPage() {
               dica="Conforme consta na fatura da Celesc ou documento oficial."
               value={nome}
               onChange={(e) => setNome(e.target.value)}
+              onBlur={() => validarCampoAoSair('nome')}
               placeholder={tipoPessoa === 'juridica' ? 'Empresa Ltda' : 'João da Silva'}
             />
 
@@ -1300,6 +1370,7 @@ export function ProjetoFormPage() {
               inputMode="numeric"
               value={documento}
               onChange={(e) => setDocumento(formatarDocumento(e.target.value, tipoPessoa))}
+              onBlur={() => validarCampoAoSair('documento')}
               placeholder={tipoPessoa === 'juridica' ? '00.000.000/0001-00' : '000.000.000-00'}
             />
 
@@ -1313,6 +1384,7 @@ export function ProjetoFormPage() {
                 type="date"
                 value={dataNascimento}
                 onChange={(e) => setDataNascimento(e.target.value)}
+                onBlur={() => validarCampoAoSair('data_nascimento')}
               />
             )}
 
@@ -1324,6 +1396,7 @@ export function ProjetoFormPage() {
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              onBlur={() => validarCampoAoSair('email')}
               placeholder="cliente@email.com (opcional)"
             />
 
@@ -1335,6 +1408,7 @@ export function ProjetoFormPage() {
               inputMode="numeric"
               value={telefone}
               onChange={(e) => setTelefone(formatarTelefone(e.target.value))}
+              onBlur={() => validarCampoAoSair('telefone')}
               placeholder="(49) 99999-0000 (opcional)"
             />
           </div>
@@ -1348,11 +1422,12 @@ export function ProjetoFormPage() {
               label="Nº da UC"
               obrigatorio
               erro={errosPorCampo.get('numero_uc')}
-              dica="Código da unidade consumidora no topo da fatura."
-              inputMode="numeric"
+              dica="Código da unidade consumidora (aceita pontos e hífen)."
+              inputMode="text"
               value={numeroUc}
               onChange={(e) => setNumeroUc(e.target.value)}
-              placeholder="12345678"
+              onBlur={() => validarCampoAoSair('numero_uc')}
+              placeholder="0.000.000.000-00"
             />
 
             <CampoInput
@@ -1420,7 +1495,7 @@ export function ProjetoFormPage() {
                   value={cep}
                   onChange={(e) => setCep(formatarCep(e.target.value))}
                   onBlur={() => void handleCepBlur()}
-                  placeholder="89560-000"
+                  placeholder="Ex.: 89560-010"
                   dica={buscandoCep ? 'Consultando ViaCEP...' : 'Preenche o endereço automaticamente'}
                 />
               </div>
@@ -1834,13 +1909,19 @@ export function ProjetoFormPage() {
                       <input
                         type="number"
                         min={1}
+                        step={1}
                         inputMode="numeric"
                         value={qtdEquipamento[tipo]}
-                        onChange={(e) =>
-                          setQtdEquipamento((prev) => ({ ...prev, [tipo]: e.target.value }))
-                        }
+                        onChange={(e) => {
+                          setQtdEquipamento((prev) => ({ ...prev, [tipo]: e.target.value }));
+                          if (erroQtdEquipamento[tipo]) {
+                            setErroQtdEquipamento((prev) => ({ ...prev, [tipo]: undefined }));
+                          }
+                        }}
                         aria-label={`Quantidade de ${titulo}`}
-                        className="min-h-[40px] rounded-[12px] border border-linha bg-white px-3 text-sm sm:col-span-1"
+                        className={`min-h-[40px] rounded-[12px] border bg-white px-3 text-sm sm:col-span-1 ${
+                          erroQtdEquipamento[tipo] ? 'border-red-500' : 'border-linha'
+                        }`}
                       />
 
                       <Botao
@@ -1852,6 +1933,11 @@ export function ProjetoFormPage() {
                         Adicionar
                       </Botao>
                     </div>
+                    {erroQtdEquipamento[tipo] && (
+                      <p className="mt-1.5 text-xs font-medium text-red-700">
+                        {erroQtdEquipamento[tipo]}
+                      </p>
+                    )}
 
                     {itensDoTipo.length > 0 && (
                       <ul className="mt-3 space-y-2">
@@ -1884,13 +1970,11 @@ export function ProjetoFormPage() {
                               <input
                                 type="number"
                                 min={1}
+                                step={1}
                                 inputMode="numeric"
                                 value={item.quantidade}
                                 onChange={(e) =>
-                                  atualizarQuantidadeItem(
-                                    item.equipamento_id,
-                                    Number.parseInt(e.target.value, 10) || 1,
-                                  )
+                                  atualizarQuantidadeItem(item.equipamento_id, e.target.value)
                                 }
                                 aria-label="Quantidade"
                                 className="h-9 w-16 rounded-[10px] border border-linha px-2 text-center text-sm font-semibold"
@@ -2294,6 +2378,45 @@ export function ProjetoFormPage() {
             ]);
           }}
         />
+      </Modal>
+
+      {/* Modal de alertas amarelos antes do envio */}
+      <Modal
+        aberto={modalAvisosAberto}
+        titulo="Confira os alertas antes de enviar"
+        largura="md"
+        fecharAoClicarFora={false}
+        onFechar={() => setModalAvisosAberto(false)}
+      >
+        <div className="space-y-4 text-sm text-texto">
+          <p className="text-texto/80">
+            Nenhum dos itens abaixo impede o envio, mas vale revisar antes de mandar para o
+            engenheiro:
+          </p>
+          <ul className="space-y-2 rounded-[12px] border border-sol bg-sol-claro/60 p-4 text-xs">
+            {avisosEnvio.map((av, idx) => (
+              <li key={`${av.categoria}-${idx}`} className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-texto" />
+                <span>{av.mensagem}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Botao
+              variante="secundario"
+              onClick={() => {
+                setModalAvisosAberto(false);
+                const primeiro = avisosEnvio.find((a) => a.campo)?.campo;
+                if (primeiro) rolarAteCampo(primeiro);
+              }}
+            >
+              Revisar
+            </Botao>
+            <Botao carregando={salvandoManual} onClick={() => void executarEnvioFinal()}>
+              Enviar mesmo assim
+            </Botao>
+          </div>
+        </div>
       </Modal>
 
       {/* Modal de proteção contra saída acidental (React Router blocker) */}

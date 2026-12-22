@@ -282,6 +282,38 @@ export async function buscarCepViaCep(cep: string): Promise<ViaCepResposta | nul
   return data;
 }
 
+export async function geocodificarReversoNominatim(
+  latitude: number,
+  longitude: number,
+): Promise<{ cidade: string | null; uf: string | null } | null> {
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 3500);
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(String(latitude))}&lon=${encodeURIComponent(String(longitude))}&zoom=12&addressdetails=1`;
+    const response = await fetch(url, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    window.clearTimeout(timer);
+    if (!response.ok) return null;
+    const data = (await response.json()) as {
+      address?: {
+        city?: string;
+        town?: string;
+        municipality?: string;
+        village?: string;
+        state?: string;
+      };
+    };
+    const addr = data.address;
+    if (!addr) return null;
+    const cidade = addr.city || addr.town || addr.municipality || addr.village || null;
+    return { cidade, uf: addr.state ?? null };
+  } catch {
+    return null;
+  }
+}
+
 export async function geocodificarEnderecoNominatim(endereco: string): Promise<{
   latitude: number;
   longitude: number;

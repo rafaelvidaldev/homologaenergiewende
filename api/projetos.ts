@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { obterSessaoRequest } from './_lib/auth.js';
 import { getPool } from './_lib/db.js';
+import { validarEnvioServidor, type ItemServidorValidacao } from './_lib/validacao.js';
 
 interface ItemInput {
   equipamento_id: string;
@@ -639,13 +640,32 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         try {
           await client.query('begin');
           const atualRes = await client.query(
-            'select status from public.projetos where id = $1 for update',
+            'select * from public.projetos where id = $1 for update',
             [id],
           );
-          const atual = atualRes.rows[0];
+          const atual = atualRes.rows[0] as Record<string, unknown> | undefined;
           if (!atual) {
             await client.query('rollback');
             return res.status(404).json({ error: 'Projeto não encontrado.' });
+          }
+
+          // Sempre valida campos obrigatórios no servidor ao sair de rascunho para enviado
+          if (action === 'enviar' || (atual.status === 'rascunho' && novoStatus === 'enviado')) {
+            const itensRes = await client.query(
+              'select quantidade, snapshot from public.projeto_itens where projeto_id = $1',
+              [id],
+            );
+            const errosEnvio = validarEnvioServidor(
+              atual,
+              itensRes.rows as ItemServidorValidacao[],
+            );
+            if (errosEnvio.length > 0) {
+              await client.query('rollback');
+              return res.status(400).json({
+                error: `Não é possível enviar o projeto: ${errosEnvio.join(' ')}`,
+                erros: errosEnvio,
+              });
+            }
           }
 
           const updRes = await client.query(

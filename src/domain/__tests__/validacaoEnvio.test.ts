@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { validarParaEnvio, type DadosProjetoEnvio } from '../validacaoEnvio';
+import {
+  validarCampoProjeto,
+  validarParaEnvio,
+  validarQuantidadeEquipamento,
+  type DadosProjetoEnvio,
+} from '../validacaoEnvio';
 import type { ProjetoAnexo, ProjetoItem } from '../types';
 
 function dadosValidos(overrides: Partial<DadosProjetoEnvio> = {}): DadosProjetoEnvio {
@@ -47,24 +52,50 @@ const anexosCompletos: Pick<ProjetoAnexo, 'categoria'>[] = [
   { categoria: 'fatura' },
   { categoria: 'foto_padrao' },
   { categoria: 'documento_cliente' },
+  { categoria: 'procuracao' },
+];
+
+const itensValidosComInmetro: Pick<ProjetoItem, 'quantidade' | 'snapshot'>[] = [
+  {
+    quantidade: 12,
+    snapshot: {
+      tipo: 'modulo',
+      marca: 'Canadian',
+      modelo: 'HiKu7',
+      potencia_wp: 620,
+      registro_inmetro: '001234/2025',
+    },
+  },
+  {
+    quantidade: 1,
+    snapshot: {
+      tipo: 'inversor',
+      marca: 'Deye',
+      modelo: 'SUN-6K',
+      potencia_nominal_kw: 6,
+      fases: 'trifasico',
+      registro_inmetro: '005678/2025',
+    },
+  },
 ];
 
 describe('validacaoEnvio', () => {
   it('aprova projeto completo com todos os anexos recomendados', () => {
-    const res = validarParaEnvio(dadosValidos(), itensValidos, anexosCompletos);
+    const res = validarParaEnvio(dadosValidos(), itensValidosComInmetro, anexosCompletos);
     expect(res.podeEnviar).toBe(true);
     expect(res.erros).toHaveLength(0);
     expect(res.avisos).toHaveLength(0);
   });
 
-  it('permite envio sem anexos, mas emite os três avisos não bloqueantes', () => {
-    const res = validarParaEnvio(dadosValidos(), itensValidos, []);
+  it('permite envio sem anexos, mas emite os avisos de anexos não bloqueantes', () => {
+    const res = validarParaEnvio(dadosValidos(), itensValidosComInmetro, []);
     expect(res.podeEnviar).toBe(true);
     expect(res.erros).toHaveLength(0);
     expect(res.avisos.map((a) => a.categoria)).toEqual([
       'fatura',
       'foto_padrao',
       'documento_cliente',
+      'procuracao',
     ]);
   });
 
@@ -141,10 +172,67 @@ describe('validacaoEnvio', () => {
         documento: '11222333000181',
         data_nascimento: null,
       }),
-      itensValidos,
+      itensValidosComInmetro,
       anexosCompletos,
     );
     expect(res.podeEnviar).toBe(true);
     expect(res.erros).toHaveLength(0);
+  });
+
+  it('rejeita CPF repetido, data futura, e-mail "teste@" e UC com letras', () => {
+    expect(
+      validarCampoProjeto('documento', dadosValidos({ documento: '111.111.111-11' })),
+    ).toBeTruthy();
+    expect(
+      validarCampoProjeto(
+        'data_nascimento',
+        dadosValidos({ data_nascimento: '2999-01-01' }),
+        '2026-12-22',
+      ),
+    ).toBeTruthy();
+    expect(validarCampoProjeto('email', dadosValidos({ email: 'teste@' }))).toBeTruthy();
+    expect(validarCampoProjeto('numero_uc', dadosValidos({ numero_uc: '123abc' }))).toBeTruthy();
+    expect(
+      validarCampoProjeto('numero_uc', dadosValidos({ numero_uc: '0.000.000.000-00' })),
+    ).toBeNull();
+  });
+
+  it('rejeita quantidade negativa, zero ou decimal para equipamentos', () => {
+    expect(validarQuantidadeEquipamento('-5').valida).toBe(false);
+    expect(validarQuantidadeEquipamento('0').valida).toBe(false);
+    expect(validarQuantidadeEquipamento('1.5').valida).toBe(false);
+    expect(validarQuantidadeEquipamento('12')).toEqual({ valida: true, valor: 12 });
+  });
+
+  it('gera alertas amarelos para CC/CA fora da faixa, inversor monofásico em trifásico e sem Inmetro', () => {
+    const itensAlerta: Pick<ProjetoItem, 'quantidade' | 'snapshot'>[] = [
+      {
+        quantidade: 101,
+        snapshot: { tipo: 'modulo', marca: 'Marca A', modelo: 'M365', potencia_wp: 365 },
+      },
+      {
+        quantidade: 1,
+        snapshot: {
+          tipo: 'inversor',
+          marca: 'Marca B',
+          modelo: 'I5',
+          potencia_nominal_kw: 5,
+          fases: 'monofasico',
+          registro_inmetro: '001111/2025',
+        },
+      },
+    ];
+    const res = validarParaEnvio(
+      dadosValidos({ tipo_ligacao: 'trifasico' }),
+      itensAlerta,
+      anexosCompletos,
+      { cidadeDoPino: 'Caçador' },
+    );
+    expect(res.podeEnviar).toBe(true);
+    const tipos = res.avisos.map((a) => a.categoria);
+    expect(tipos).toContain('cc_ca');
+    expect(tipos).toContain('inversor_monofasico_trifasico');
+    expect(tipos).toContain('sem_inmetro');
+    expect(tipos).toContain('pino_fora_cidade');
   });
 });
