@@ -2,7 +2,6 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { obterSessaoAtiva } from './_lib/auth.js';
 import { enfileirarAvisoSeguro, processarFilaEmails } from './_lib/avisos.js';
 import { getPool } from './_lib/db.js';
-import { verificarAcessoEngenheiroEncerrado } from './_lib/lgpd.js';
 import { registrarTransicaoEtapaPrazo } from './_lib/prazos.js';
 import { validarEnvioServidor, type ItemServidorValidacao } from './_lib/validacao.js';
 
@@ -265,48 +264,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           histInicio ??
           (projeto.status === 'enviado' ? projeto.enviado_em : null);
 
-        const acessoEncerradoEng =
-          sessao.papel === 'engenheiro'
-            ? await verificarAcessoEngenheiroEncerrado(pool, {
-                id: String(projeto.id),
-                status: String(projeto.status),
-                updated_at: String(projeto.updated_at),
-                acesso_engenheiro_liberado_em: projeto.acesso_engenheiro_liberado_em as string | null,
-              })
-            : false;
-
-        const projetoResposta = acessoEncerradoEng
-          ? {
-              ...projeto,
-              nome: 'Acesso a dados pessoais encerrado',
-              documento: '',
-              data_nascimento: null,
-              email: '',
-              telefone: '',
-              numero_uc: '',
-              cep: '',
-              logradouro: '',
-              numero: '',
-              complemento: null,
-              bairro: '',
-              latitude: null,
-              longitude: null,
-              demarcacoes: [],
-              beneficiarias: [],
-              observacoes: null,
-              observacoes_ambiental: null,
-              acesso_pessoal_encerrado: true,
-            }
-          : {
-              ...projeto,
-              acesso_pessoal_encerrado: false,
-            };
-
-        const anexosFiltrados = acessoEncerradoEng
-          ? (anexosRes.rows as { enviado_por_papel: string }[]).filter(
-              (a) => a.enviado_por_papel === 'engenheiro',
-            )
-          : anexosRes.rows;
+        const projetoResposta = {
+          ...projeto,
+          acesso_pessoal_encerrado: false,
+        };
 
         return res.status(200).json({
           projeto: {
@@ -317,7 +278,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             etapa_tipo_contagem: etapaAtual?.tipo_contagem ?? 'uteis',
           },
           itens: itensRes.rows,
-          anexos: anexosFiltrados,
+          anexos: anexosRes.rows,
           historico: histRes.rows,
           revisoes: revRes.rows,
           pendencias: pendenciasCompletas,
