@@ -7,6 +7,7 @@ import authHandler from '../api/auth.js';
 import equipamentosHandler from '../api/equipamentos.js';
 import projetosHandler from '../api/projetos.js';
 import arquivosHandler from '../api/arquivos.js';
+import usuariosHandler from '../api/usuarios.js';
 import { getPool } from '../api/_lib/db.js';
 
 function carregarEnvLocal() {
@@ -88,6 +89,7 @@ async function main() {
     if (url.pathname === '/api/equipamentos') return void (await equipamentosHandler(vReq, vRes));
     if (url.pathname === '/api/projetos') return void (await projetosHandler(vReq, vRes));
     if (url.pathname === '/api/arquivos') return void (await arquivosHandler(vReq, vRes));
+    if (url.pathname === '/api/usuarios') return void (await usuariosHandler(vReq, vRes));
 
     res.statusCode = 404;
     res.end(JSON.stringify({ error: 'Not found' }));
@@ -144,7 +146,7 @@ async function main() {
     eqIdCriado = eqJson.id;
     console.log('[OK] /api/equipamentos (POST) -> id:', eqIdCriado);
 
-    // 4. Criar projeto rascunho (testa trigger HOM-AAAA-0001)
+    // 4. Criar projeto rascunho (testa código RASC- antes do envio)
     const projRes = await fetch(`${baseUrl}/api/projetos`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
@@ -154,13 +156,13 @@ async function main() {
       }),
     });
     const projJson = (await projRes.json()) as { id: string; codigo: string; status: string };
-    if (projRes.status !== 201 || !/^HOM-\d{4}-\d{4}$/.test(projJson.codigo)) {
+    if (projRes.status !== 201 || !projJson.codigo.startsWith('RASC-')) {
       throw new Error(`Criar projeto falhou: ${JSON.stringify(projJson)}`);
     }
     projIdCriado = projJson.id;
     console.log('[OK] /api/projetos (POST rascunho) -> codigo:', projJson.codigo);
 
-    // 5. Login Engenheiro (só senha) e confirmar que NÃO vê rascunho e NÃO pode deletar
+    // 5. Login Engenheiro (só senha legado) e confirmar que NÃO vê rascunho, NÃO deleta e NÃO acessa /api/usuarios
     const loginEngRes = await fetch(`${baseUrl}/api/auth`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -169,6 +171,13 @@ async function main() {
     const engCookie = loginEngRes.headers.get('set-cookie')?.split(';')[0] ?? '';
     if (loginEngRes.status !== 200 || !engCookie) {
       throw new Error(`Login engenheiro falhou: ${loginEngRes.status}`);
+    }
+
+    const usuariosParaEng = await fetch(`${baseUrl}/api/usuarios`, {
+      headers: { Cookie: engCookie },
+    });
+    if (usuariosParaEng.status !== 403) {
+      throw new Error(`Engenheiro não deveria acessar /api/usuarios (status ${usuariosParaEng.status})`);
     }
 
     const rascunhoParaEng = await fetch(`${baseUrl}/api/projetos?id=${projIdCriado}`, {
@@ -185,7 +194,76 @@ async function main() {
     if (deleteParaEng.status !== 403) {
       throw new Error(`Engenheiro não deveria poder excluir (status ${deleteParaEng.status})`);
     }
-    console.log('[OK] Autorização engenheiro -> rascunho bloqueado (404) e DELETE bloqueado (403)');
+    console.log('[OK] Autorização engenheiro -> rascunho (404), DELETE (403) e /api/usuarios (403)');
+
+    // 5b. Etapa 1: Criar engenheiro individual, definir senha com link único, reusar link (erro), desativar e confirmar corte imediato
+    const criarEngRes = await fetch(`${baseUrl}/api/usuarios`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        action: 'criar',
+        nome: 'Eng E2E Temporário',
+        email: 'eng-e2e@energiewende.local',
+        papel: 'engenheiro',
+      }),
+    });
+    const criarEngJson = (await criarEngRes.json()) as {
+      usuario: { id: string };
+      tokenAcesso: string;
+    };
+    if (criarEngRes.status !== 201 || !criarEngJson.tokenAcesso) {
+      throw new Error(`Criar usuário engenheiro falhou: ${JSON.stringify(criarEngJson)}`);
+    }
+
+    const defSenhaRes = await fetch(`${baseUrl}/api/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'definir_senha',
+        token: criarEngJson.tokenAcesso,
+        senha: 'SenhaE2E#Segura2026',
+      }),
+    });
+    const engIndivCookie = defSenhaRes.headers.get('set-cookie')?.split(';')[0] ?? '';
+    if (defSenhaRes.status !== 200 || !engIndivCookie) {
+      throw new Error(`Definir senha falhou: ${defSenhaRes.status}`);
+    }
+
+    const reusoTokenRes = await fetch(`${baseUrl}/api/auth`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'definir_senha',
+        token: criarEngJson.tokenAcesso,
+        senha: 'OutraSenha#2026',
+      }),
+    });
+    if (reusoTokenRes.status !== 400) {
+      throw new Error(`Token de uso único não deveria ser reutilizado (status ${reusoTokenRes.status})`);
+    }
+
+    const desativarRes = await fetch(`${baseUrl}/api/usuarios`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        action: 'alternar_ativo',
+        usuarioId: criarEngJson.usuario.id,
+        ativo: false,
+      }),
+    });
+    if (desativarRes.status !== 200) {
+      throw new Error(`Desativar usuário falhou: ${desativarRes.status}`);
+    }
+
+    const reqPosDesativacao = await fetch(`${baseUrl}/api/projetos?escopo=painel`, {
+      headers: { Cookie: engIndivCookie },
+    });
+    if (reqPosDesativacao.status !== 401) {
+      throw new Error(
+        `Usuário desativado deveria perder acesso imediatamente (status ${reqPosDesativacao.status})`,
+      );
+    }
+    console.log('[OK] Etapa 1 E2E -> link uso único, bloqueio de reuso e corte imediato ao desativar');
 
     // 6. Limpar registros de teste (DELETE rascunho + DELETE equipamento)
     const delProjRes = await fetch(`${baseUrl}/api/projetos?id=${projIdCriado}`, {
@@ -200,6 +278,9 @@ async function main() {
     const pool = getPool();
     await pool.query('delete from public.equipamentos where id = $1', [eqIdCriado]);
     eqIdCriado = null;
+    await pool.query(
+      `delete from public.usuarios where email in ('admin-e2e@energiewende.local', 'eng-e2e@energiewende.local')`,
+    );
     await pool.query(
       `update public.projeto_sequencias set ultimo_numero = greatest(ultimo_numero - 1, 0)
        where ano = extract(year from timezone('America/Sao_Paulo', now()))::integer`,
