@@ -3,6 +3,7 @@ import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { ExternalLink, LogOut } from 'lucide-react';
 import { Botao } from './Botao';
 import { Rodape } from './EstadoVazio';
+import { SinoAvisos } from './SinoAvisos';
 import { useAuth } from '@/features/auth/AuthContext';
 
 export function LayoutAdmin({ children }: { children: ReactNode }) {
@@ -81,6 +82,7 @@ export function LayoutAdmin({ children }: { children: ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2">
+            <SinoAvisos />
             <Link
               to="/painel"
               className="hidden items-center gap-1.5 rounded-[12px] border border-linha px-3 py-2 text-xs font-semibold text-azul hover:bg-nevoa sm:inline-flex"
@@ -128,6 +130,7 @@ export function LayoutEngenheiro({ children }: { children: ReactNode }) {
           </Link>
 
           <div className="flex items-center gap-2">
+            <SinoAvisos />
             {sessao?.perfil.papel === 'admin' && (
               <Link
                 to="/admin"

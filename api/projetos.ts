@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { obterSessaoAtiva } from './_lib/auth.js';
+import { enfileirarAvisoSeguro, processarFilaEmails } from './_lib/avisos.js';
 import { getPool } from './_lib/db.js';
 import { registrarTransicaoEtapaPrazo } from './_lib/prazos.js';
 import { validarEnvioServidor, type ItemServidorValidacao } from './_lib/validacao.js';
@@ -579,6 +580,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
              values ($1, $2, $2, $3, 'admin', $4)`,
             [id, anterior.status, resumo, sessao.nome],
           );
+
+          await enfileirarAvisoSeguro(client, {
+            destinatariosPapeis: ['engenheiro'],
+            autorId: sessao.sub,
+            projetoId: id,
+            codigoProjeto: String(anterior.codigo ?? ''),
+            tipo: 'projeto_editado',
+            assunto: `Projeto editado — ${String(anterior.codigo ?? '')}`,
+            resumoSeguro: `O projeto ${String(anterior.codigo ?? '')} recebeu alterações pós-envio (${diffs.map((d) => d.rotulo).join(', ')}).`,
+            acaoLabel: 'Abrir ficha',
+            urlDestino: `/painel/projetos/${id}`,
+            agrupar10Min: true,
+          });
         }
 
         await client.query('commit');
@@ -718,9 +732,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               statusAnterior: atual.status,
               statusNovo: novoStatus,
             });
+            await enfileirarAvisoSeguro(client, {
+              destinatariosPapeis: sessao.papel === 'admin' ? ['admin', 'engenheiro'] : ['admin'],
+              autorId: sessao.sub,
+              projetoId: id,
+              codigoProjeto: String(updRes.rows[0]?.codigo ?? ''),
+              tipo: 'status_alterado',
+              assunto: `Status alterado — ${String(updRes.rows[0]?.codigo ?? '')}`,
+              resumoSeguro: `O projeto ${String(updRes.rows[0]?.codigo ?? '')} avançou para o status "${novoStatus}".`,
+              acaoLabel: 'Abrir projeto',
+              urlDestino: `/painel/projetos/${id}`,
+            });
           }
 
           await client.query('commit');
+          if (atual.status !== novoStatus) {
+            void processarFilaEmails(pool, 5).catch(() => undefined);
+          }
           return res.status(200).json(updRes.rows[0]);
         } catch (err) {
           await client.query('rollback');
@@ -817,9 +845,29 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               statusAnterior: String(atual.status),
               statusNovo: novoStatus,
             });
+            const codigoProj = String(updRes.rows[0]?.codigo ?? '');
+            const ehPrimeiroEnvio = action === 'enviar' || atual.status === 'rascunho';
+            await enfileirarAvisoSeguro(client, {
+              destinatariosPapeis: ehPrimeiroEnvio ? ['engenheiro'] : ['admin', 'engenheiro'],
+              autorId: sessao.sub,
+              projetoId: id,
+              codigoProjeto: codigoProj,
+              tipo: ehPrimeiroEnvio ? 'projeto_enviado' : 'status_alterado',
+              assunto: ehPrimeiroEnvio
+                ? `Novo projeto para homologar — ${codigoProj}`
+                : `Status alterado — ${codigoProj}`,
+              resumoSeguro: ehPrimeiroEnvio
+                ? `O projeto ${codigoProj} foi enviado para análise e homologação.`
+                : `O projeto ${codigoProj} teve o status alterado para "${novoStatus}".`,
+              acaoLabel: 'Abrir ficha',
+              urlDestino: `/painel/projetos/${id}`,
+            });
           }
 
           await client.query('commit');
+          if (atual.status !== novoStatus) {
+            void processarFilaEmails(pool, 5).catch(() => undefined);
+          }
           return res.status(200).json(updRes.rows[0]);
         } catch (err) {
           await client.query('rollback');

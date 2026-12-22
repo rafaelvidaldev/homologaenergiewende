@@ -36,6 +36,7 @@ async function main() {
     'db/migration_0005_acesso_individual.sql',
     'db/migration_0006_prazos.sql',
     'db/migration_0007_pendencias.sql',
+    'db/migration_0008_avisos.sql',
   ];
 
   const client = new Client({

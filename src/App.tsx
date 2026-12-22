@@ -34,6 +34,11 @@ const PrazosConfigPage = lazy(() =>
     default: m.PrazosConfigPage,
   })),
 );
+const PreferenciasAvisosPage = lazy(() =>
+  import('@/features/avisos/PreferenciasAvisosPage').then((m) => ({
+    default: m.PreferenciasAvisosPage,
+  })),
+);
 const PainelEngenheiroPage = lazy(() =>
   import('@/features/painel/PainelEngenheiroPage').then((m) => ({
     default: m.PainelEngenheiroPage,
@@ -182,6 +187,19 @@ const router = createBrowserRouter([
           >
             <ComSuspense>
               <FichaProjetoPage />
+            </ComSuspense>
+          </RotaProtegida>
+        ),
+      },
+      {
+        path: '/preferencias-avisos',
+        element: (
+          <RotaProtegida
+            papeisPermitidos={['engenheiro', 'admin']}
+            redirecionarPara="/entrar"
+          >
+            <ComSuspense>
+              <PreferenciasAvisosPage />
             </ComSuspense>
           </RotaProtegida>
         ),

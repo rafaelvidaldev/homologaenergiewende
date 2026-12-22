@@ -1,5 +1,6 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { obterSessaoAtiva } from './_lib/auth.js';
+import { enfileirarAvisoSeguro, processarFilaEmails } from './_lib/avisos.js';
 import { getPool } from './_lib/db.js';
 import { registrarTransicaoEtapaPrazo } from './_lib/prazos.js';
 
@@ -136,7 +137,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           );
         }
 
+        await enfileirarAvisoSeguro(client, {
+          destinatariosPapeis: sessao.papel === 'admin' ? ['engenheiro'] : ['admin'],
+          autorId: sessao.sub,
+          projetoId,
+          tipo: 'pendencia_movimentada',
+          assunto: 'Nova pendência aberta no projeto',
+          resumoSeguro: `Uma pendência (${tipo}) foi aberta e aguarda providências no sistema.`,
+          acaoLabel: 'Ver pendência',
+          urlDestino:
+            sessao.papel === 'admin'
+              ? `/painel/projetos/${projetoId}`
+              : `/admin/projetos/${projetoId}`,
+        });
+
         await client.query('commit');
+        void processarFilaEmails(pool, 5).catch(() => undefined);
         return res.status(201).json(ins.rows[0]);
       } catch (err) {
         await client.query('rollback');
@@ -209,7 +225,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           ],
         );
 
+        await enfileirarAvisoSeguro(client, {
+          destinatariosPapeis: sessao.papel === 'admin' ? ['engenheiro'] : ['admin'],
+          autorId: sessao.sub,
+          projetoId: pend.projeto_id,
+          tipo: 'pendencia_movimentada',
+          assunto: 'Pendência respondida no projeto',
+          resumoSeguro: 'Uma pendência recebeu resposta no sistema e aguarda conferência.',
+          acaoLabel: 'Conferir resposta',
+          urlDestino:
+            sessao.papel === 'admin'
+              ? `/painel/projetos/${pend.projeto_id}`
+              : `/admin/projetos/${pend.projeto_id}`,
+        });
+
         await client.query('commit');
+        void processarFilaEmails(pool, 5).catch(() => undefined);
         return res.status(201).json(respIns.rows[0]);
       } catch (err) {
         await client.query('rollback');
@@ -349,7 +380,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           );
         }
 
+        await enfileirarAvisoSeguro(client, {
+          destinatariosPapeis: sessao.papel === 'admin' ? ['engenheiro'] : ['admin'],
+          autorId: sessao.sub,
+          projetoId: pend.projeto_id,
+          tipo: 'pendencia_movimentada',
+          assunto: `Pendência ${action === 'resolver' ? 'resolvida' : action === 'cancelar' ? 'cancelada' : 'reaberta'}`,
+          resumoSeguro: 'Houve atualização na situação de uma pendência do projeto.',
+          acaoLabel: 'Abrir projeto',
+          urlDestino:
+            sessao.papel === 'admin'
+              ? `/painel/projetos/${pend.projeto_id}`
+              : `/admin/projetos/${pend.projeto_id}`,
+        });
+
         await client.query('commit');
+        void processarFilaEmails(pool, 5).catch(() => undefined);
         return res.status(200).json({ ok: true, sugerirRetornoStatus });
       } catch (err) {
         await client.query('rollback');

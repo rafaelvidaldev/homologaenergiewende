@@ -5,6 +5,7 @@ import {
   obterSessaoAtiva,
   verificarTokenDownload,
 } from './_lib/auth.js';
+import { enfileirarAvisoSeguro, processarFilaEmails } from './_lib/avisos.js';
 import { getPool } from './_lib/db.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -364,6 +365,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           ],
         );
 
+        if (sessao.papel === 'engenheiro') {
+          await enfileirarAvisoSeguro(pool, {
+            destinatariosPapeis: ['admin'],
+            autorId: sessao.sub,
+            projetoId,
+            tipo: 'anexo_engenharia',
+            assunto: 'Documento da engenharia anexado',
+            resumoSeguro: `Um documento (${categoria}) foi enviado pela engenharia para o projeto.`,
+            acaoLabel: 'Abrir projeto',
+            urlDestino: `/admin/projetos/${projetoId}`,
+          });
+          void processarFilaEmails(pool, 5).catch(() => undefined);
+        }
+
         return res.status(201).json(insertRes.rows[0]);
       }
 
@@ -478,6 +493,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             ],
           );
           await client.query('commit');
+          if (sessao.papel === 'engenheiro') {
+            await enfileirarAvisoSeguro(pool, {
+              destinatariosPapeis: ['admin'],
+              autorId: sessao.sub,
+              projetoId,
+              tipo: 'anexo_engenharia',
+              assunto: 'Documento da engenharia anexado',
+              resumoSeguro: `Um documento (${categoria}) foi enviado pela engenharia para o projeto.`,
+              acaoLabel: 'Abrir projeto',
+              urlDestino: `/admin/projetos/${projetoId}`,
+            });
+            void processarFilaEmails(pool, 5).catch(() => undefined);
+          }
           return res.status(201).json(insertRes.rows[0]);
         } catch (err) {
           await client.query('rollback');

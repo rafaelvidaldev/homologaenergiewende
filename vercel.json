@@ -23,6 +23,12 @@
       ]
     }
   ],
+  "crons": [
+    {
+      "path": "/api/avisos?cron=1",
+      "schedule": "0 11 * * *"
+    }
+  ],
   "rewrites": [
     {
       "source": "/((?!api/|assets/|logo-energiewende.*\\.(?:png|svg)|robots\\.txt).*)",

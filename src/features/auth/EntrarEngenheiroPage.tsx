@@ -4,6 +4,7 @@ import { Eye, EyeOff } from 'lucide-react';
 import { Botao } from '@/components/ui/Botao';
 import { Rodape } from '@/components/ui/EstadoVazio';
 import { AbasDeslizantes } from '@/components/ui/MicroInteracoes';
+import { solicitarEsqueciSenha } from '@/services/avisos';
 import { entrarEngenheiro, entrarIndividual } from '@/services/auth';
 import { useAuth } from './AuthContext';
 
@@ -19,6 +20,9 @@ export function EntrarEngenheiroPage() {
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
+  const [esqueciAberto, setEsqueciAberto] = useState(false);
+  const [esqueciMsg, setEsqueciMsg] = useState<string | null>(null);
+  const [enviandoEsqueci, setEnviandoEsqueci] = useState(false);
 
   if (sessao) {
     return <Navigate to={sessao.perfil.papel === 'admin' ? '/admin' : '/painel'} replace />;
@@ -159,7 +163,52 @@ export function EntrarEngenheiroPage() {
             <Botao type="submit" tamanho="lg" carregando={enviando} className="w-full">
               Entrar
             </Botao>
+
+            {modo === 'individual' && (
+              <div className="pt-1 text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEsqueciAberto((p) => !p);
+                    setEsqueciMsg(null);
+                  }}
+                  className="cursor-pointer text-xs font-semibold text-azul hover:underline"
+                >
+                  Esqueci minha senha
+                </button>
+              </div>
+            )}
           </form>
+
+          {modo === 'individual' && esqueciAberto && (
+            <div className="mt-4 space-y-3 rounded-[12px] border border-linha bg-white p-4 text-xs">
+              <p className="font-semibold text-azul">Redefinir senha por e-mail</p>
+              <p className="text-texto/75">
+                Informe seu e-mail cadastrado acima e clique abaixo para receber o link de uso único.
+              </p>
+              {esqueciMsg && (
+                <p className="rounded-[8px] bg-nevoa px-3 py-2 text-azul">{esqueciMsg}</p>
+              )}
+              <Botao
+                variante="secundario"
+                tamanho="sm"
+                carregando={enviandoEsqueci}
+                onClick={async () => {
+                  setEnviandoEsqueci(true);
+                  try {
+                    const res = await solicitarEsqueciSenha(email);
+                    setEsqueciMsg(res.mensagem);
+                  } catch {
+                    setEsqueciMsg('Se o e-mail estiver ativo, enviaremos as instruções.');
+                  } finally {
+                    setEnviandoEsqueci(false);
+                  }
+                }}
+              >
+                Enviar link de redefinição
+              </Botao>
+            </div>
+          )}
         </div>
       </main>
       <Rodape />
