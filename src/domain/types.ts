@@ -245,4 +245,9 @@ export interface Projeto {
   created_by: string | null;
   created_at: string;
   updated_at: string;
+  // Prazos da etapa atual (Etapa 2)
+  etapa_inicio_em?: string | null;
+  etapa_prazo_em?: string | null;
+  etapa_responsavel?: string | null;
+  etapa_tipo_contagem?: 'uteis' | 'corridos' | null;
 }

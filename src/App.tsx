@@ -29,6 +29,11 @@ const UsuariosPage = lazy(() =>
     default: m.UsuariosPage,
   })),
 );
+const PrazosConfigPage = lazy(() =>
+  import('@/features/admin-prazos/PrazosConfigPage').then((m) => ({
+    default: m.PrazosConfigPage,
+  })),
+);
 const PainelEngenheiroPage = lazy(() =>
   import('@/features/painel/PainelEngenheiroPage').then((m) => ({
     default: m.PainelEngenheiroPage,
@@ -139,6 +144,16 @@ const router = createBrowserRouter([
           <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
             <ComSuspense>
               <UsuariosPage />
+            </ComSuspense>
+          </RotaProtegida>
+        ),
+      },
+      {
+        path: '/admin/prazos',
+        element: (
+          <RotaProtegida papeisPermitidos={['admin']} redirecionarPara="/admin/entrar">
+            <ComSuspense>
+              <PrazosConfigPage />
             </ComSuspense>
           </RotaProtegida>
         ),

@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { obterSessaoAtiva } from './_lib/auth.js';
 import { getPool } from './_lib/db.js';
+import { registrarTransicaoEtapaPrazo } from './_lib/prazos.js';
 import { validarEnvioServidor, type ItemServidorValidacao } from './_lib/validacao.js';
 
 interface ItemInput {
@@ -191,7 +192,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           return res.status(404).json({ error: 'Projeto não encontrado.' });
         }
 
-        const [itensRes, anexosRes, histRes, revRes, acessosRes] = await Promise.all([
+        const [itensRes, anexosRes, histRes, revRes, acessosRes, etapaAtualRes] = await Promise.all([
           pool.query(
             'select id, projeto_id, equipamento_id, quantidade, snapshot, created_at from public.projeto_itens where projeto_id = $1 order by created_at asc',
             [id],
@@ -218,10 +219,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                 [id],
               )
             : Promise.resolve({ rows: [] }),
+          pool.query(
+            `select id, status, responsavel, inicio_em, prazo_em, tipo_contagem, motivo_ajuste
+             from public.projeto_etapas_prazo
+             where projeto_id = $1 and concluido_em is null and pausado_em is null
+             order by created_at desc
+             limit 1`,
+            [id],
+          ),
         ]);
 
+        const etapaAtual = etapaAtualRes.rows[0] ?? null;
+        const histInicio = histRes.rows.find((h) => h.status_novo === projeto.status)?.created_at ?? null;
+        const inicioEtapaEfetivo =
+          etapaAtual?.inicio_em ??
+          histInicio ??
+          (projeto.status === 'enviado' ? projeto.enviado_em : null);
+
         return res.status(200).json({
-          projeto,
+          projeto: {
+            ...projeto,
+            etapa_inicio_em: inicioEtapaEfetivo,
+            etapa_prazo_em: etapaAtual?.prazo_em ?? null,
+            etapa_responsavel: etapaAtual?.responsavel ?? null,
+            etapa_tipo_contagem: etapaAtual?.tipo_contagem ?? 'uteis',
+          },
           itens: itensRes.rows,
           anexos: anexosRes.rows,
           historico: histRes.rows,
@@ -257,6 +279,20 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
            p.created_at,
            p.updated_at,
            coalesce(
+             et.inicio_em,
+             (
+               select ph.created_at
+               from public.projeto_historico ph
+               where ph.projeto_id = p.id and ph.status_novo = p.status
+               order by ph.created_at desc
+               limit 1
+             ),
+             case when p.status = 'enviado' then p.enviado_em else null end
+           ) as etapa_inicio_em,
+           et.prazo_em as etapa_prazo_em,
+           et.responsavel as etapa_responsavel,
+           coalesce(et.tipo_contagem, 'uteis') as etapa_tipo_contagem,
+           coalesce(
              round(
                sum(
                  case
@@ -271,8 +307,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
            )::float8 as "potenciaModulosKwp"
          from public.projetos p
          left join public.projeto_itens pi on pi.projeto_id = p.id
+         left join lateral (
+           select inicio_em, prazo_em, responsavel, tipo_contagem
+           from public.projeto_etapas_prazo
+           where projeto_id = p.id and concluido_em is null and pausado_em is null
+           order by created_at desc
+           limit 1
+         ) et on true
          ${somenteNaoRascunho ? "where p.status <> 'rascunho'" : ''}
-         group by p.id
+         group by p.id, et.inicio_em, et.prazo_em, et.responsavel, et.tipo_contagem
          order by ${
            somenteNaoRascunho
              ? 'p.enviado_em desc nulls last, p.created_at desc'
@@ -636,6 +679,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             );
           }
 
+          if (atual.status !== novoStatus) {
+            await registrarTransicaoEtapaPrazo(client, {
+              projetoId: id,
+              statusAnterior: atual.status,
+              statusNovo: novoStatus,
+            });
+          }
+
           await client.query('commit');
           return res.status(200).json(updRes.rows[0]);
         } catch (err) {
@@ -728,6 +779,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
                values ($1, $2, $3, null, 'admin', $4)`,
               [id, atual.status, novoStatus, sessao.nome],
             );
+            await registrarTransicaoEtapaPrazo(client, {
+              projetoId: id,
+              statusAnterior: String(atual.status),
+              statusNovo: novoStatus,
+            });
           }
 
           await client.query('commit');

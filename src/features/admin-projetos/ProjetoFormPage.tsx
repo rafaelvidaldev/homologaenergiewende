@@ -76,6 +76,7 @@ import {
 import { useStatusConexao } from '@/lib/useStatusConexao';
 import { ACCEPT_ANEXOS } from '@/services/anexos';
 import { gerarSnapshotEquipamento, listarEquipamentos } from '@/services/equipamentos';
+import { ajustarPrazoProjeto } from '@/services/prazos';
 import {
   adicionarAnexoProjeto,
   alterarStatusAdmin,
@@ -232,6 +233,12 @@ export function ProjetoFormPage() {
   const [protocoloAdmin, setProtocoloAdmin] = useState('');
   const [dataProtocoloAdmin, setDataProtocoloAdmin] = useState('');
   const [salvandoStatus, setSalvandoStatus] = useState(false);
+
+  // Ajuste manual de prazo da etapa atual (Etapa 2)
+  const [novaDataPrazo, setNovaDataPrazo] = useState('');
+  const [responsavelPrazo, setResponsavelPrazo] = useState('');
+  const [motivoAjustePrazo, setMotivoAjustePrazo] = useState('');
+  const [salvandoAjustePrazo, setSalvandoAjustePrazo] = useState(false);
 
   const projetoJaEnviado = Boolean(detalhe?.projeto && detalhe.projeto.status !== 'rascunho');
 
@@ -411,6 +418,8 @@ export function ProjetoFormPage() {
         setPendenciaAdmin(p.pendencia ?? '');
         setProtocoloAdmin(p.protocolo_celesc ?? '');
         setDataProtocoloAdmin(normalizarDataIso(p.data_protocolo));
+        setNovaDataPrazo(normalizarDataIso(p.etapa_prazo_em));
+        setResponsavelPrazo(p.etapa_responsavel ?? '');
         setUltimoSalvamentoEm(p.updated_at);
 
         // Verifica se há rascunho local mais recente (falha de rede ou revisão em rascunho)
@@ -1077,6 +1086,33 @@ export function ProjetoFormPage() {
     }
 
     await executarEnvioFinal();
+  }
+
+  async function handleAjustarPrazo() {
+    if (!projetoIdRef.current) return;
+    if (!motivoAjustePrazo.trim()) {
+      toast.error('Informe o motivo do ajuste de prazo.');
+      return;
+    }
+    setSalvandoAjustePrazo(true);
+    try {
+      await ajustarPrazoProjeto({
+        projetoId: projetoIdRef.current,
+        novaData: novaDataPrazo || null,
+        responsavel: responsavelPrazo.trim() || null,
+        motivo: motivoAjustePrazo.trim(),
+      });
+      setMotivoAjustePrazo('');
+      await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.projetos.detalhe(projetoIdRef.current),
+      });
+      toast.success('Prazo da etapa atualizado.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Erro ao ajustar prazo.');
+    } finally {
+      setSalvandoAjustePrazo(false);
+    }
   }
 
   async function handleAlterarStatusAdmin() {
@@ -2381,6 +2417,47 @@ export function ProjetoFormPage() {
                         />
                       )}
                     </div>
+
+                    {detalhe.projeto.status !== 'ligado' &&
+                      detalhe.projeto.status !== 'cancelado' && (
+                        <div className="mt-4 space-y-3 rounded-[12px] border border-linha bg-white p-3.5">
+                          <h3 className="text-xs font-bold tracking-wide text-azul uppercase">
+                            Ajustar prazo e responsável da etapa
+                          </h3>
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                            <CampoInput
+                              id="ajuste-data-prazo"
+                              label="Data limite"
+                              type="date"
+                              value={novaDataPrazo}
+                              onChange={(e) => setNovaDataPrazo(e.target.value)}
+                            />
+                            <CampoInput
+                              id="ajuste-responsavel-prazo"
+                              label="Com quem está"
+                              value={responsavelPrazo}
+                              onChange={(e) => setResponsavelPrazo(e.target.value)}
+                              placeholder="Ex.: Engenheiro, Celesc, Cliente"
+                            />
+                          </div>
+                          <CampoInput
+                            id="ajuste-motivo-prazo"
+                            label="Motivo do ajuste"
+                            obrigatorio
+                            value={motivoAjustePrazo}
+                            onChange={(e) => setMotivoAjustePrazo(e.target.value)}
+                            placeholder="Registrado no histórico do projeto"
+                          />
+                          <Botao
+                            variante="secundario"
+                            tamanho="sm"
+                            carregando={salvandoAjustePrazo}
+                            onClick={() => void handleAjustarPrazo()}
+                          >
+                            Salvar ajuste de prazo
+                          </Botao>
+                        </div>
+                      )}
                   </>
                 )}
               </div>

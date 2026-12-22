@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Clock, CloudOff, ExternalLink, MoreHorizontal, Plus, Trash2, Wrench } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  Clock,
+  CloudOff,
+  ExternalLink,
+  MoreHorizontal,
+  Plus,
+  Trash2,
+  Wrench,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { mascararDocumento } from '@/domain/documento';
 import {
@@ -12,9 +23,15 @@ import {
   LABEL_CLASSIFICACAO_UC,
   LABEL_STATUS_HOMOLOGACAO,
 } from '@/domain/formatadores';
+import {
+  avaliarSituacaoPrazo,
+  STATUS_SEM_PRAZO,
+  type ResumoPrazoProjeto,
+} from '@/domain/prazos';
 import { calcularSlaProjeto } from '@/domain/sla';
 import type { ClassificacaoUc, StatusHomologacao } from '@/domain/types';
 import { queryKeys } from '@/lib/queryKeys';
+import { obterConfigPrazos } from '@/services/prazos';
 import {
   limparAnexosOfflineDoRascunho,
   listarRascunhosLocais,
@@ -70,6 +87,9 @@ export function ProjetosAdminPage() {
   const online = useStatusConexao();
   const [statusFiltro, setStatusFiltro] = useState<StatusHomologacao | 'todos'>('todos');
   const [classificacaoFiltro, setClassificacaoFiltro] = useState<ClassificacaoUc | 'todas'>('todas');
+  const [prazoFiltro, setPrazoFiltro] = useState<'todos' | 'atrasado' | 'vence_em_breve'>('todos');
+  const [responsavelFiltro, setResponsavelFiltro] = useState<string>('todos');
+  const [ordenarPorUrgencia, setOrdenarPorUrgencia] = useState(true);
   const [busca, setBusca] = useState('');
   const [rascunhosLocais, setRascunhosLocais] = useState<RascunhoLocalDados[]>([]);
   const [prioridades, setPrioridades] = useState<string[]>(() => {
@@ -109,6 +129,44 @@ export function ProjetosAdminPage() {
     queryFn: () => listarProjetosAdmin(),
   });
 
+  const { data: configPrazos } = useQuery({
+    queryKey: queryKeys.prazos.config(),
+    queryFn: obterConfigPrazos,
+  });
+
+  const feriadosLista = useMemo(
+    () => (configPrazos?.feriados ?? []).map((f) => f.data),
+    [configPrazos?.feriados],
+  );
+  const antecedenciaAlerta = configPrazos?.antecedenciaAlertaDias ?? 2;
+
+  const prazosPorProjetoId = useMemo(() => {
+    const mapa = new Map<string, ResumoPrazoProjeto>();
+    for (const p of todosProjetos) {
+      mapa.set(
+        p.id,
+        avaliarSituacaoPrazo({
+          status: p.status,
+          responsavel: p.etapa_responsavel,
+          inicioEm: p.etapa_inicio_em,
+          prazoEm: p.etapa_prazo_em,
+          tipoContagem: p.etapa_tipo_contagem,
+          antecedenciaAlertaDias: antecedenciaAlerta,
+          feriados: feriadosLista,
+        }),
+      );
+    }
+    return mapa;
+  }, [todosProjetos, antecedenciaAlerta, feriadosLista]);
+
+  const responsaveisDisponiveis = useMemo(() => {
+    const set = new Set<string>();
+    for (const resumo of prazosPorProjetoId.values()) {
+      if (resumo.responsavel) set.add(resumo.responsavel);
+    }
+    return Array.from(set).sort();
+  }, [prazosPorProjetoId]);
+
   const contagens = useMemo(() => {
     const mapa = new Map<StatusHomologacao, number>();
     for (const p of todosProjetos) {
@@ -145,6 +203,14 @@ export function ProjetosAdminPage() {
       if (classificacaoFiltro !== 'todas' && p.classificacao_uc !== classificacaoFiltro) {
         return false;
       }
+      const resumoPrazo = prazosPorProjetoId.get(p.id);
+      if (prazoFiltro !== 'todos') {
+        if (STATUS_SEM_PRAZO.has(p.status)) return false;
+        if (resumoPrazo?.situacao !== prazoFiltro) return false;
+      }
+      if (responsavelFiltro !== 'todos') {
+        if (resumoPrazo?.responsavel !== responsavelFiltro) return false;
+      }
       const termo = busca.trim().toLowerCase();
       if (!termo) return true;
       const digitos = termo.replace(/\D/g, '');
@@ -156,9 +222,25 @@ export function ProjetosAdminPage() {
     return [...lista].sort((a, b) => {
       const pa = prioridades.includes(a.id) ? 1 : 0;
       const pb = prioridades.includes(b.id) ? 1 : 0;
-      return pb - pa;
+      if (pb !== pa) return pb - pa;
+      if (ordenarPorUrgencia) {
+        const ua = prazosPorProjetoId.get(a.id)?.ordemUrgencia ?? 9999;
+        const ub = prazosPorProjetoId.get(b.id)?.ordemUrgencia ?? 9999;
+        if (ua !== ub) return ua - ub;
+      }
+      return 0;
     });
-  }, [todosProjetos, statusFiltro, classificacaoFiltro, busca, prioridades]);
+  }, [
+    todosProjetos,
+    statusFiltro,
+    classificacaoFiltro,
+    prazoFiltro,
+    responsavelFiltro,
+    ordenarPorUrgencia,
+    prazosPorProjetoId,
+    busca,
+    prioridades,
+  ]);
 
   async function handleExcluirRascunhoLocal(rascunho: RascunhoLocalDados) {
     if (!window.confirm('Excluir este rascunho local permanentemente deste aparelho?')) return;
@@ -436,6 +518,47 @@ export function ProjetosAdminPage() {
                 </option>
               ))}
             </select>
+
+            <select
+              id="filtro-prazo-admin"
+              aria-label="Filtrar por prazo"
+              value={prazoFiltro}
+              onChange={(e) =>
+                setPrazoFiltro(e.target.value as 'todos' | 'atrasado' | 'vence_em_breve')
+              }
+              className="min-h-[42px] rounded-[12px] border border-linha bg-white px-3 text-sm text-texto focus:border-azul focus:outline-none"
+            >
+              <option value="todos">Todos os prazos</option>
+              <option value="atrasado">Atrasados</option>
+              <option value="vence_em_breve">Vencem em breve</option>
+            </select>
+
+            <select
+              id="filtro-responsavel-admin"
+              aria-label="Filtrar por responsável"
+              value={responsavelFiltro}
+              onChange={(e) => setResponsavelFiltro(e.target.value)}
+              className="min-h-[42px] rounded-[12px] border border-linha bg-white px-3 text-sm text-texto focus:border-azul focus:outline-none"
+            >
+              <option value="todos">Com quem está: todos</option>
+              {responsaveisDisponiveis.map((r) => (
+                <option key={r} value={r}>
+                  Com: {r}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setOrdenarPorUrgencia((prev) => !prev)}
+              className={`min-h-[42px] cursor-pointer rounded-[12px] border px-3 text-xs font-semibold transition-colors ${
+                ordenarPorUrgencia
+                  ? 'border-azul bg-nevoa text-azul'
+                  : 'border-linha bg-white text-texto/75'
+              }`}
+            >
+              {ordenarPorUrgencia ? 'Ordem: urgência' : 'Ordem: padrão'}
+            </button>
           </div>
         </div>
 
@@ -489,6 +612,7 @@ export function ProjetosAdminPage() {
               const atualizadoEng = foiAtualizadoPeloEngenheiro(projeto);
               const temRevisaoLocal = revisoesLocaisPorProjetoId.has(projeto.id);
               const sla = calcularSlaProjeto(projeto);
+              const resumoPrazo = prazosPorProjetoId.get(projeto.id);
 
               return (
                 <Link
@@ -516,6 +640,35 @@ export function ProjetosAdminPage() {
 
                   {(atualizadoEng || temRevisaoLocal || projeto.editado_apos_envio || sla) && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
+                      {resumoPrazo && !STATUS_SEM_PRAZO.has(projeto.status) && (
+                        <>
+                          {resumoPrazo.responsavel && (
+                            <span className="inline-flex items-center rounded-full border border-linha bg-nevoa px-2.5 py-0.5 text-[11px] font-semibold text-texto">
+                              Com: {resumoPrazo.responsavel} · {resumoPrazo.textoTempo}
+                            </span>
+                          )}
+                          {resumoPrazo.textoSituacao && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                resumoPrazo.situacao === 'atrasado'
+                                  ? 'border border-red-300 bg-red-50 text-red-800'
+                                  : resumoPrazo.situacao === 'vence_em_breve'
+                                    ? 'border border-sol bg-sol-claro text-texto'
+                                    : 'border border-azul/20 bg-azul/5 text-azul'
+                              }`}
+                            >
+                              {resumoPrazo.situacao === 'atrasado' ? (
+                                <AlertTriangle className="h-3 w-3" />
+                              ) : resumoPrazo.situacao === 'vence_em_breve' ? (
+                                <Clock className="h-3 w-3" />
+                              ) : (
+                                <CheckCircle2 className="h-3 w-3" />
+                              )}
+                              {resumoPrazo.textoSituacao}
+                            </span>
+                          )}
+                        </>
+                      )}
                       {sla && (
                         <SeloDestaque
                           texto={sla.texto}

@@ -38,4 +38,8 @@ export const queryKeys = {
     all: ['usuarios'] as const,
     lista: () => [...queryKeys.usuarios.all, 'lista'] as const,
   },
+  prazos: {
+    all: ['prazos'] as const,
+    config: () => [...queryKeys.prazos.all, 'config'] as const,
+  },
 } as const;
