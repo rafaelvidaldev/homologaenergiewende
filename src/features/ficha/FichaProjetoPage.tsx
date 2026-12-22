@@ -31,6 +31,10 @@ import {
   gerarFichaCompleta,
 } from '@/domain/fichaTexto';
 import {
+  gerarMemorialDescritivo,
+  gerarMemorialDescritivoHtml,
+} from '@/domain/memorialDescritivo';
+import {
   classificarItemHistorico,
   formatarCoordenada,
   formatarData,
@@ -74,6 +78,7 @@ import { CampoInput, CampoSelect, CampoTextarea } from '@/components/ui/Campo';
 import { EstadoVazio, SkeletonBloco } from '@/components/ui/EstadoVazio';
 import { LayoutEngenheiro } from '@/components/ui/Layout';
 import { BotaoIma, BotaoProgresso } from '@/components/ui/MicroInteracoes';
+import { Modal } from '@/components/ui/Modal';
 import { SeloDestaque, SeloStatus } from '@/components/ui/Selo';
 import { useAuth } from '@/features/auth/AuthContext';
 import type { ProgressoZip } from './baixarTudo';
@@ -171,6 +176,8 @@ export function FichaProjetoPage() {
   const [checklist, setChecklist] = useState<ChecklistEngenheiro>({});
   const [salvandoChecklist, setSalvandoChecklist] = useState(false);
   const [sugerirProtocolado, setSugerirProtocolado] = useState(false);
+  const [modalMemorialAberto, setModalMemorialAberto] = useState(false);
+  const [responsavelMemorial, setResponsavelMemorial] = useState('');
 
   const vistoEnviadoRef = useRef<string | null>(null);
   const ultimaSincFormRef = useRef<string | null>(null);
@@ -243,6 +250,56 @@ export function FichaProjetoPage() {
     } catch {
       toast.error('Não foi possível copiar a ficha.');
     }
+  }
+
+  const memorialTexto = useMemo(() => {
+    if (!detalhe) return '';
+    return gerarMemorialDescritivo(detalhe.projeto, detalhe.itens, {
+      responsavelTecnico:
+        responsavelMemorial.trim() ||
+        (sessao?.perfil.papel === 'engenheiro' ? sessao.perfil.nome : undefined),
+    });
+  }, [detalhe, responsavelMemorial, sessao?.perfil.nome, sessao?.perfil.papel]);
+
+  async function handleCopiarMemorial() {
+    if (!memorialTexto) return;
+    try {
+      await navigator.clipboard.writeText(memorialTexto);
+      toast.success('Memorial descritivo copiado');
+    } catch {
+      toast.error('Não foi possível copiar o memorial descritivo.');
+    }
+  }
+
+  function handleBaixarMemorialTxt() {
+    if (!detalhe || !memorialTexto) return;
+    const blob = new Blob([memorialTexto], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const cod = detalhe.projeto.codigo || 'Rascunho';
+    a.download = `${cod}_Memorial-Descritivo.txt`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast.success('Memorial descritivo (.txt) baixado.');
+  }
+
+  function handleImprimirMemorialPdf() {
+    if (!detalhe) return;
+    const html = gerarMemorialDescritivoHtml(detalhe.projeto, detalhe.itens, {
+      responsavelTecnico:
+        responsavelMemorial.trim() ||
+        (sessao?.perfil.papel === 'engenheiro' ? sessao.perfil.nome : undefined),
+    });
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const janela = window.open(url, '_blank', 'noopener,noreferrer');
+    if (!janela) {
+      toast.error('Permita pop-ups para abrir o memorial para impressão/PDF.');
+    }
+    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
   async function handleBaixarTudo() {
@@ -601,6 +658,10 @@ export function FichaProjetoPage() {
               icone={<Download className="h-4 w-4" />}
               onClick={() => void handleBaixarTudo()}
             />
+            <Botao variante="secundario" onClick={() => setModalMemorialAberto(true)}>
+              <FileText className="h-4 w-4" />
+              Memorial descritivo
+            </Botao>
             <Botao variante="secundario" onClick={() => window.print()}>
               <Printer className="h-4 w-4" />
               Imprimir / PDF
@@ -1309,6 +1370,48 @@ export function FichaProjetoPage() {
           </p>
         </footer>
       </div>
+
+      <Modal
+        aberto={modalMemorialAberto}
+        titulo="Memorial descritivo automático"
+        largura="xl"
+        fecharAoClicarFora
+        onFechar={() => setModalMemorialAberto(false)}
+      >
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+            <CampoInput
+              id="responsavel-memorial"
+              label="Responsável técnico (opcional)"
+              placeholder={
+                sessao?.perfil.papel === 'engenheiro'
+                  ? sessao.perfil.nome
+                  : 'Nome do engenheiro responsável'
+              }
+              value={responsavelMemorial}
+              onChange={(e) => setResponsavelMemorial(e.target.value)}
+            />
+            <div className="flex flex-wrap gap-2">
+              <Botao type="button" variante="secundario" onClick={() => void handleCopiarMemorial()}>
+                <Copy className="h-4 w-4" />
+                Copiar texto
+              </Botao>
+              <Botao type="button" variante="secundario" onClick={handleBaixarMemorialTxt}>
+                <Download className="h-4 w-4" />
+                Baixar .txt
+              </Botao>
+              <Botao type="button" onClick={handleImprimirMemorialPdf}>
+                <Printer className="h-4 w-4" />
+                Imprimir / PDF
+              </Botao>
+            </div>
+          </div>
+
+          <pre className="max-h-[55vh] overflow-auto rounded-[12px] border border-linha bg-nevoa p-4 font-sans text-xs leading-relaxed whitespace-pre-wrap text-texto">
+            {memorialTexto}
+          </pre>
+        </div>
+      </Modal>
     </LayoutEngenheiro>
   );
 }

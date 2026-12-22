@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import { gerarFichaCompleta } from '@/domain/fichaTexto';
+import { gerarMemorialDescritivo } from '@/domain/memorialDescritivo';
 import type { Projeto, ProjetoAnexo, ProjetoItem } from '@/domain/types';
 import {
   baixarBlobAssinado,
@@ -31,9 +32,11 @@ export async function baixarTudoZip(
 ): Promise<void> {
   const zip = new JSZip();
 
-  // 1. ficha.txt
+  // 1. ficha.txt e memorial-descritivo.txt
   const fichaTexto = gerarFichaCompleta(projeto, itens);
   zip.file('ficha.txt', fichaTexto);
+  const memorialTexto = gerarMemorialDescritivo(projeto, itens);
+  zip.file('memorial-descritivo.txt', memorialTexto);
 
   // Coletar documentos únicos dos equipamentos (datasheets e certificados)
   const docsEquipamentos: { path: string; destino: string }[] = [];
