@@ -179,6 +179,13 @@ export function PainelEngenheiroPage() {
                       <p className="text-[11px] text-texto/65">enviado em</p>
                     </div>
                   </div>
+
+                  {projeto.protocolo_celesc && (
+                    <p className="mt-2.5 text-xs text-texto/70">
+                      Protocolo Celesc:{' '}
+                      <strong className="font-mono text-azul">{projeto.protocolo_celesc}</strong>
+                    </p>
+                  )}
                 </Link>
               );
             })}

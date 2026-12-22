@@ -29,8 +29,12 @@ export type EnvValidationResult =
   | { ok: false; erros: string[] };
 
 export function validarEnv(source: Record<string, unknown> = import.meta.env): EnvValidationResult {
+  const whatsappEng =
+    (typeof source.WHATSAPP_ENGENHEIRO === 'string' && source.WHATSAPP_ENGENHEIRO.trim()) ||
+    (typeof source.VITE_ENGENHEIRO_WHATSAPP === 'string' && source.VITE_ENGENHEIRO_WHATSAPP.trim()) ||
+    '';
   const parsed = envSchema.safeParse({
-    VITE_ENGENHEIRO_WHATSAPP: source.VITE_ENGENHEIRO_WHATSAPP ?? '',
+    VITE_ENGENHEIRO_WHATSAPP: whatsappEng,
     VITE_ENERGIEWENDE_WHATSAPP: source.VITE_ENERGIEWENDE_WHATSAPP ?? '',
     VITE_APP_URL: source.VITE_APP_URL ?? '',
   });

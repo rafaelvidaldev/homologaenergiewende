@@ -161,6 +161,8 @@ export interface ChecklistEngenheiro {
   coordenadas_conferidas?: boolean;
   art_emitida?: boolean;
   diagrama_pronto?: boolean;
+  diagrama_unifilar_pronto?: boolean;
+  memorial_pronto?: boolean;
   protocolado_celesc?: boolean;
 }
 

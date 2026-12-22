@@ -67,9 +67,20 @@ const CAMPOS_RASTREADOS: { chave: string; rotulo: string }[] = [
   { chave: 'observacoes', rotulo: 'Recado para o engenheiro' },
 ];
 
-function normalizarValorDiff(valor: unknown): string {
+const CAMPOS_NUMERICOS_DIFF = new Set(['latitude', 'longitude', 'disjuntor_geral_a']);
+
+function normalizarValorDiff(valor: unknown, campo?: string): string {
   if (valor == null || valor === '') return '—';
   if (valor instanceof Date) return valor.toISOString().slice(0, 10);
+  if (campo && CAMPOS_NUMERICOS_DIFF.has(campo)) {
+    const num = Number(valor);
+    if (Number.isFinite(num)) {
+      if (campo === 'latitude' || campo === 'longitude') {
+        return num.toFixed(6);
+      }
+      return String(num);
+    }
+  }
   return String(valor).trim() || '—';
 }
 
@@ -94,8 +105,8 @@ function calcularDiffProjeto(
   const diffs: CampoDiff[] = [];
 
   for (const { chave, rotulo } of CAMPOS_RASTREADOS) {
-    const a = normalizarValorDiff(anterior[chave]);
-    const b = normalizarValorDiff(novo[chave]);
+    const a = normalizarValorDiff(anterior[chave], chave);
+    const b = normalizarValorDiff(novo[chave], chave);
     if (a !== b) {
       diffs.push({ campo: chave, rotulo, antes: a, depois: b });
     }
@@ -227,6 +238,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
            p.versao,
            p.editado_apos_envio,
            p.editado_apos_envio_em,
+           p.protocolo_celesc,
            p.data_protocolo,
            p.enviado_em,
            p.visto_engenheiro_em,
@@ -575,6 +587,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (novoStatus === 'pendencia' && !pendencia) {
           return res.status(400).json({ error: 'Descreva a pendência antes de salvar.' });
         }
+        if (novoStatus === 'protocolado' && (!protocolo || !dataProtocolo)) {
+          return res.status(400).json({
+            error: 'Para marcar como Protocolado, informe o número e a data do protocolo.',
+          });
+        }
 
         const client = await pool.connect();
         try {
@@ -668,11 +685,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             }
           }
 
+          const protocoloEfetivo =
+            body.protocolo !== undefined
+              ? String(body.protocolo ?? '').trim() || null
+              : (atual.protocolo_celesc as string | null) ?? null;
+          const dataProtocoloEfetiva =
+            body.dataProtocolo !== undefined
+              ? String(body.dataProtocolo ?? '').trim() || null
+              : atual.data_protocolo
+                ? String(atual.data_protocolo).slice(0, 10)
+                : null;
+
+          if (novoStatus === 'protocolado' && (!protocoloEfetivo || !dataProtocoloEfetiva)) {
+            await client.query('rollback');
+            return res.status(400).json({
+              error: 'Para marcar como Protocolado, informe o número e a data do protocolo.',
+            });
+          }
+
           const updRes = await client.query(
             action === 'enviar'
               ? `update public.projetos set status = 'enviado', enviado_em = now() where id = $1 returning *`
-              : `update public.projetos set status = $1, pendencia = $2 where id = $3 returning *`,
-            action === 'enviar' ? [id] : [novoStatus, pendencia, id],
+              : `update public.projetos set status = $1, pendencia = $2, protocolo_celesc = $3, data_protocolo = $4 where id = $5 returning *`,
+            action === 'enviar'
+              ? [id]
+              : [novoStatus, pendencia, protocoloEfetivo, dataProtocoloEfetiva, id],
           );
 
           if (atual.status !== novoStatus) {

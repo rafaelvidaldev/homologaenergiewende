@@ -20,6 +20,7 @@ import {
 import { toast } from 'sonner';
 import { formatarDocumento, limparDocumento } from '@/domain/documento';
 import {
+  classificarItemHistorico,
   formatarCep,
   formatarDataHora,
   formatarNumero,
@@ -231,6 +232,8 @@ export function ProjetoFormPage() {
   // Admin status panel (edição)
   const [novoStatusAdmin, setNovoStatusAdmin] = useState<StatusHomologacao>('rascunho');
   const [pendenciaAdmin, setPendenciaAdmin] = useState('');
+  const [protocoloAdmin, setProtocoloAdmin] = useState('');
+  const [dataProtocoloAdmin, setDataProtocoloAdmin] = useState('');
   const [salvandoStatus, setSalvandoStatus] = useState(false);
 
   const projetoJaEnviado = Boolean(detalhe?.projeto && detalhe.projeto.status !== 'rascunho');
@@ -409,6 +412,8 @@ export function ProjetoFormPage() {
 
         setNovoStatusAdmin(p.status);
         setPendenciaAdmin(p.pendencia ?? '');
+        setProtocoloAdmin(p.protocolo_celesc ?? '');
+        setDataProtocoloAdmin(normalizarDataIso(p.data_protocolo));
         setUltimoSalvamentoEm(p.updated_at);
 
         // Verifica se há rascunho local mais recente (falha de rede ou revisão em rascunho)
@@ -1075,10 +1080,23 @@ export function ProjetoFormPage() {
 
   async function handleAlterarStatusAdmin() {
     if (!projetoIdRef.current) return;
+    if (novoStatusAdmin === 'protocolado' && (!protocoloAdmin.trim() || !dataProtocoloAdmin)) {
+      toast.error('Para marcar como Protocolado, informe o número e a data do protocolo.');
+      return;
+    }
     setSalvandoStatus(true);
     try {
-      await alterarStatusAdmin(projetoIdRef.current, novoStatusAdmin, pendenciaAdmin);
+      await alterarStatusAdmin(
+        projetoIdRef.current,
+        novoStatusAdmin,
+        pendenciaAdmin,
+        protocoloAdmin.trim() || null,
+        dataProtocoloAdmin || null,
+      );
       await queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.projetos.detalhe(projetoIdRef.current),
+      });
       toast.success('Status atualizado.');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Erro ao atualizar status.');
@@ -1134,9 +1152,14 @@ export function ProjetoFormPage() {
   }
 
   const projetoAtual = detalhe?.projeto;
+  const motivoWhatsApp = projetoAtual?.status === 'pendencia'
+    ? 'pendencia_resolvida'
+    : projetoAtual?.editado_apos_envio
+      ? 'editado'
+      : 'novo';
   const linkWhatsApp =
     projetoAtual && projetoAtual.status !== 'rascunho'
-      ? montarLinkWhatsAppEngenheiro(projetoAtual)
+      ? montarLinkWhatsAppEngenheiro(projetoAtual, motivoWhatsApp)
       : null;
 
   function renderIndicadorStatus() {
@@ -2186,55 +2209,87 @@ export function ProjetoFormPage() {
           <Bloco titulo="Status e histórico da homologação" fundo="nevoa">
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <div className="space-y-3">
-                <CampoSelect
-                  id="status-admin"
-                  label="Alterar status"
-                  value={novoStatusAdmin}
-                  onChange={(e) => setNovoStatusAdmin(e.target.value as StatusHomologacao)}
-                >
-                  {(Object.keys(LABEL_STATUS_HOMOLOGACAO) as StatusHomologacao[]).map((st) => (
-                    <option key={st} value={st}>
-                      {LABEL_STATUS_HOMOLOGACAO[st]}
-                    </option>
-                  ))}
-                </CampoSelect>
-
-                {novoStatusAdmin === 'pendencia' && (
-                  <CampoTextarea
-                    id="pendencia-admin"
-                    label="Descrição da pendência"
-                    value={pendenciaAdmin}
-                    onChange={(e) => setPendenciaAdmin(e.target.value)}
-                  />
-                )}
-
-                <div className="flex flex-wrap gap-2">
-                  <Botao
-                    variante="contorno"
-                    tamanho="sm"
-                    carregando={salvandoStatus}
-                    onClick={() => void handleAlterarStatusAdmin()}
-                  >
-                    Atualizar status
-                  </Botao>
-
-                  {detalhe.projeto.status !== 'cancelado' && (
-                    <BotaoSegurarConfirmar
-                      label="Segurar para cancelar"
-                      labelSegurando="Cancelando projeto..."
-                      onConfirmar={() => void handleCancelarProjeto()}
-                    />
-                  )}
-
-                  {detalhe.projeto.status === 'rascunho' && (
+                {detalhe.projeto.status === 'rascunho' ? (
+                  <div className="space-y-3 rounded-[12px] border border-linha bg-white p-4 text-xs text-texto/80">
+                    <p>
+                      Este projeto ainda está em <strong>rascunho</strong>. Para enviar ao
+                      engenheiro, use o botão <strong>Enviar para o engenheiro</strong> na barra
+                      inferior (todos os campos obrigatórios serão validados).
+                    </p>
                     <BotaoSegurarConfirmar
                       label="Segurar para excluir"
                       labelSegurando="Excluindo rascunho..."
                       icone={<Trash2 className="h-3.5 w-3.5" />}
                       onConfirmar={() => void handleExcluirRascunho()}
                     />
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <>
+                    <CampoSelect
+                      id="status-admin"
+                      label="Alterar status"
+                      value={novoStatusAdmin}
+                      onChange={(e) => setNovoStatusAdmin(e.target.value as StatusHomologacao)}
+                    >
+                      {(Object.keys(LABEL_STATUS_HOMOLOGACAO) as StatusHomologacao[])
+                        .filter((st) => st !== 'rascunho')
+                        .map((st) => (
+                          <option key={st} value={st}>
+                            {LABEL_STATUS_HOMOLOGACAO[st]}
+                          </option>
+                        ))}
+                    </CampoSelect>
+
+                    {novoStatusAdmin === 'pendencia' && (
+                      <CampoTextarea
+                        id="pendencia-admin"
+                        label="Descrição da pendência"
+                        value={pendenciaAdmin}
+                        onChange={(e) => setPendenciaAdmin(e.target.value)}
+                      />
+                    )}
+
+                    {novoStatusAdmin === 'protocolado' && (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <CampoInput
+                          id="protocolo-admin"
+                          label="Nº do protocolo Celesc"
+                          obrigatorio
+                          value={protocoloAdmin}
+                          onChange={(e) => setProtocoloAdmin(e.target.value)}
+                          placeholder="Ex.: 2026123456"
+                        />
+                        <CampoInput
+                          id="data-protocolo-admin"
+                          label="Data do protocolo"
+                          obrigatorio
+                          type="date"
+                          value={dataProtocoloAdmin}
+                          onChange={(e) => setDataProtocoloAdmin(e.target.value)}
+                        />
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-2">
+                      <Botao
+                        variante="contorno"
+                        tamanho="sm"
+                        carregando={salvandoStatus}
+                        onClick={() => void handleAlterarStatusAdmin()}
+                      >
+                        Atualizar status
+                      </Botao>
+
+                      {detalhe.projeto.status !== 'cancelado' && (
+                        <BotaoSegurarConfirmar
+                          label="Segurar para cancelar"
+                          labelSegurando="Cancelando projeto..."
+                          onConfirmar={() => void handleCancelarProjeto()}
+                        />
+                      )}
+                    </div>
+                  </>
+                )}
               </div>
 
               <div>
@@ -2245,25 +2300,29 @@ export function ProjetoFormPage() {
                   <p className="mt-2 text-xs text-texto/65">Sem movimentações registradas.</p>
                 ) : (
                   <ol className="mt-3 space-y-2.5">
-                    {detalhe.historico.map((h) => (
-                      <li
-                        key={h.id}
-                        className="rounded-[12px] border border-linha bg-white px-3.5 py-2.5 text-xs"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-azul">
-                            {h.status_anterior
-                              ? `${LABEL_STATUS_HOMOLOGACAO[h.status_anterior]} → ${LABEL_STATUS_HOMOLOGACAO[h.status_novo]}`
-                              : LABEL_STATUS_HOMOLOGACAO[h.status_novo]}
-                          </span>
-                          <span className="text-texto/60">
-                            {formatarDataHora(h.created_at)} ·{' '}
-                            {h.autor_papel === 'engenheiro' ? 'Engenheiro' : 'Admin'}
-                          </span>
-                        </div>
-                        {h.comentario && <p className="mt-1 text-texto">{h.comentario}</p>}
-                      </li>
-                    ))}
+                    {detalhe.historico.map((h) => {
+                      const info = classificarItemHistorico(h);
+                      return (
+                        <li
+                          key={h.id}
+                          className="rounded-[12px] border border-linha bg-white px-3.5 py-2.5 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-full border border-linha bg-nevoa px-2 py-0.5 text-[10px] font-bold text-azul">
+                                {info.tipo}
+                              </span>
+                              <span className="font-semibold text-azul">{info.titulo}</span>
+                            </div>
+                            <span className="text-texto/60">
+                              {formatarDataHora(h.created_at)} ·{' '}
+                              {h.autor_papel === 'engenheiro' ? 'Engenheiro' : 'Admin'}
+                            </span>
+                          </div>
+                          {h.comentario && <p className="mt-1 text-texto">{h.comentario}</p>}
+                        </li>
+                      );
+                    })}
                   </ol>
                 )}
 

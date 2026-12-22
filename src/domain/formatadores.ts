@@ -167,3 +167,29 @@ export const LABEL_CATEGORIA_ANEXO: Record<CategoriaAnexo, string> = {
   parecer_acesso: 'Parecer de acesso',
   outro_engenharia: 'Outro (engenharia)',
 };
+
+export function classificarItemHistorico(item: {
+  status_anterior: StatusHomologacao | null;
+  status_novo: StatusHomologacao;
+  comentario: string | null;
+}): { tipo: 'Mudança de status' | 'Comentário' | 'Edição'; titulo: string } {
+  const comentario = item.comentario?.trim() ?? '';
+  const mesmoStatus = item.status_anterior !== null && item.status_anterior === item.status_novo;
+
+  if (mesmoStatus) {
+    if (/^editado\s+ap[oó]s\s+o\s+envio/i.test(comentario)) {
+      return { tipo: 'Edição', titulo: 'Edição no projeto' };
+    }
+    return {
+      tipo: 'Comentário',
+      titulo: `Comentário em ${LABEL_STATUS_HOMOLOGACAO[item.status_novo]}`,
+    };
+  }
+
+  return {
+    tipo: 'Mudança de status',
+    titulo: item.status_anterior
+      ? `${LABEL_STATUS_HOMOLOGACAO[item.status_anterior]} → ${LABEL_STATUS_HOMOLOGACAO[item.status_novo]}`
+      : LABEL_STATUS_HOMOLOGACAO[item.status_novo],
+  };
+}

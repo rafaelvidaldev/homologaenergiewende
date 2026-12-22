@@ -155,10 +155,18 @@ export async function alterarStatusAdmin(
   id: string,
   status: StatusHomologacao,
   pendencia?: string | null,
+  protocolo?: string | null,
+  dataProtocolo?: string | null,
 ): Promise<Projeto> {
   return apiRequest<Projeto>(`/api/projetos?id=${encodeURIComponent(id)}`, {
     method: 'PATCH',
-    body: JSON.stringify({ action: 'alterar_status', status, pendencia: pendencia ?? null }),
+    body: JSON.stringify({
+      action: 'alterar_status',
+      status,
+      pendencia: pendencia ?? null,
+      protocolo: protocolo ?? null,
+      dataProtocolo: dataProtocolo || null,
+    }),
   });
 }
 
@@ -236,14 +244,23 @@ export async function atualizarHomologacao(input: AtualizarHomologacaoInput): Pr
   });
 }
 
+export type MotivoWhatsAppEngenheiro = 'novo' | 'editado' | 'pendencia_resolvida';
+
 export function montarLinkWhatsAppEngenheiro(
   projeto: Pick<Projeto, 'id' | 'codigo' | 'nome' | 'cidade'>,
+  motivo: MotivoWhatsAppEngenheiro = 'novo',
 ): string {
   const { VITE_ENGENHEIRO_WHATSAPP, VITE_APP_URL } = obterEnv();
   const primeiroNome = projeto.nome.trim().split(/\s+/)[0] || 'Cliente';
   const cidade = projeto.cidade.trim() || 'SC';
   const baseUrl = VITE_APP_URL.replace(/\/+$/, '');
-  const mensagem = `Novo projeto para homologar: ${projeto.codigo} – ${primeiroNome} – ${cidade}. ${baseUrl}/painel/projetos/${projeto.id}`;
+  const prefixo =
+    motivo === 'editado'
+      ? 'Projeto editado após o envio'
+      : motivo === 'pendencia_resolvida'
+        ? 'Pendência resolvida no projeto'
+        : 'Novo projeto para homologar';
+  const mensagem = `${prefixo}: ${projeto.codigo} – ${primeiroNome} – ${cidade}. ${baseUrl}/painel/projetos/${projeto.id}`;
   const numero = VITE_ENGENHEIRO_WHATSAPP ? `/${VITE_ENGENHEIRO_WHATSAPP}` : '';
   return `https://wa.me${numero}?text=${encodeURIComponent(mensagem)}`;
 }

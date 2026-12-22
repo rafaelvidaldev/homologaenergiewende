@@ -49,7 +49,10 @@ const CONTADORES_BENTO: CardContador[] = [
   { status: 'em_analise', titulo: 'Em análise', legenda: 'engenheiro revisando a documentação' },
   { status: 'pendencia', titulo: 'Pendência', legenda: 'precisa de ajuste ou documento' },
   { status: 'protocolado', titulo: 'Protocolado', legenda: 'em análise na Celesc' },
+  { status: 'aprovado', titulo: 'Aprovado', legenda: 'parecer de acesso aprovado' },
+  { status: 'vistoria', titulo: 'Vistoria', legenda: 'aguardando vistoria e troca do medidor' },
   { status: 'ligado', titulo: 'Ligado', legenda: 'homologação concluída e operando' },
+  { status: 'cancelado', titulo: 'Cancelado', legenda: 'processo encerrado ou cancelado' },
 ];
 
 function foiAtualizadoPeloEngenheiro(projeto: ProjetoResumoLista): boolean {
@@ -363,7 +366,7 @@ export function ProjetosAdminPage() {
         {/* Bento de contadores clicáveis */}
         <section
           aria-label="Resumo por status"
-          className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6"
+          className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
         >
           {CONTADORES_BENTO.map((item) => {
             const qtd = contagens.get(item.status) ?? 0;
@@ -559,9 +562,19 @@ export function ProjetosAdminPage() {
                   </div>
 
                   <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-texto/70">
-                    <span>
-                      UC: <strong className="text-texto">{projeto.numero_uc || '—'}</strong>
-                    </span>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span>
+                        UC: <strong className="text-texto">{projeto.numero_uc || '—'}</strong>
+                      </span>
+                      {projeto.protocolo_celesc && (
+                        <span>
+                          Protocolo:{' '}
+                          <strong className="font-mono text-azul">
+                            {projeto.protocolo_celesc}
+                          </strong>
+                        </span>
+                      )}
+                    </div>
                     {projeto.documento && (
                       <span>
                         Doc:{' '}

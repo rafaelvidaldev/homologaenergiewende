@@ -31,6 +31,7 @@ import {
   gerarFichaCompleta,
 } from '@/domain/fichaTexto';
 import {
+  classificarItemHistorico,
   formatarCoordenada,
   formatarData,
   formatarDataHora,
@@ -104,9 +105,18 @@ const ITENS_CHECKLIST_ENGENHARIA: {
   { chave: 'fatura_conferida', label: 'Fatura da Celesc e nº da UC conferidos' },
   { chave: 'coordenadas_conferidas', label: 'Coordenadas geográficas / UTM conferidas no mapa' },
   { chave: 'art_emitida', label: 'ART emitida e anexada' },
-  { chave: 'diagrama_pronto', label: 'Diagrama unifilar e memorial prontos' },
+  { chave: 'diagrama_unifilar_pronto', label: 'Diagrama unifilar pronto' },
+  { chave: 'memorial_pronto', label: 'Memorial descritivo pronto' },
   { chave: 'protocolado_celesc', label: 'Processo protocolado no portal da Celesc' },
 ];
+
+function itemChecklistMarcado(checklist: ChecklistEngenheiro, chave: keyof ChecklistEngenheiro): boolean {
+  if (chave === 'diagrama_unifilar_pronto' || chave === 'memorial_pronto') {
+    if (checklist[chave] !== undefined) return Boolean(checklist[chave]);
+    return Boolean(checklist.diagrama_pronto);
+  }
+  return Boolean(checklist[chave]);
+}
 
 function BotaoCopiarBloco({ texto, rotulo = 'Copiar bloco' }: { texto: string; rotulo?: string }) {
   if (!texto) return null;
@@ -159,6 +169,7 @@ export function FichaProjetoPage() {
   const [confirmandoRevisao, setConfirmandoRevisao] = useState(false);
   const [checklist, setChecklist] = useState<ChecklistEngenheiro>({});
   const [salvandoChecklist, setSalvandoChecklist] = useState(false);
+  const [sugerirProtocolado, setSugerirProtocolado] = useState(false);
 
   const vistoEnviadoRef = useRef<string | null>(null);
   const ultimaSincFormRef = useRef<string | null>(null);
@@ -274,6 +285,10 @@ export function FichaProjetoPage() {
       toast.error('Descreva a pendência antes de salvar.');
       return;
     }
+    if (statusNovo === 'protocolado' && (!protocolo.trim() || !dataProtocolo)) {
+      toast.error('Para marcar como Protocolado, informe o número e a data do protocolo.');
+      return;
+    }
 
     setSalvandoStatus(true);
     try {
@@ -367,15 +382,19 @@ export function FichaProjetoPage() {
 
   async function handleToggleChecklist(chave: keyof ChecklistEngenheiro) {
     if (!id || salvandoChecklist) return;
+    const novoValor = !itemChecklistMarcado(checklist, chave);
     const proximo: ChecklistEngenheiro = {
       ...checklist,
-      [chave]: !checklist[chave],
+      [chave]: novoValor,
     };
     setChecklist(proximo);
     setSalvandoChecklist(true);
     try {
       await atualizarChecklistEngenheiro(id, proximo);
       void queryClient.invalidateQueries({ queryKey: queryKeys.projetos.detalhe(id) });
+      if (chave === 'protocolado_celesc' && novoValor && statusNovo !== 'protocolado') {
+        setSugerirProtocolado(true);
+      }
     } catch {
       setChecklist(checklist);
       toast.error('Não foi possível salvar o checklist.');
@@ -386,7 +405,9 @@ export function FichaProjetoPage() {
 
   const slaProjeto = calcularSlaProjeto(projeto);
   const linkWhatsAppEnergieWende = montarLinkWhatsAppEnergieWende(projeto);
-  const checklistConcluidos = ITENS_CHECKLIST_ENGENHARIA.filter((i) => Boolean(checklist[i.chave])).length;
+  const checklistConcluidos = ITENS_CHECKLIST_ENGENHARIA.filter((i) =>
+    itemChecklistMarcado(checklist, i.chave),
+  ).length;
 
   function renderTabelaEquipamentos(tipo: TipoEquipamento, titulo: string) {
     const lista = itens.filter((i: ProjetoItem) => i.snapshot.tipo === tipo);
@@ -1084,7 +1105,7 @@ export function FichaProjetoPage() {
 
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {ITENS_CHECKLIST_ENGENHARIA.map((item) => {
-                  const marcado = Boolean(checklist[item.chave]);
+                  const marcado = itemChecklistMarcado(checklist, item.chave);
                   return (
                     <button
                       key={item.chave}
@@ -1157,20 +1178,57 @@ export function FichaProjetoPage() {
                   <CampoInput
                     id="protocolo-celesc"
                     label="Nº do protocolo Celesc"
+                    obrigatorio={statusNovo === 'protocolado'}
                     dica="Protocolo/PEP gerado no portal da distribuidora."
                     value={protocolo}
-                    onChange={(e) => setProtocolo(e.target.value)}
-                    placeholder="Opcional"
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setProtocolo(val);
+                      if (val.trim().length > 0 && statusNovo !== 'protocolado') {
+                        setSugerirProtocolado(true);
+                      }
+                    }}
+                    placeholder="Opcional (obrigatório se Protocolado)"
                   />
                   <CampoInput
                     id="data-protocolo"
                     label="Data do protocolo"
+                    obrigatorio={statusNovo === 'protocolado'}
                     dica="Data em que o pedido foi protocolado."
                     type="date"
                     value={dataProtocolo}
                     onChange={(e) => setDataProtocolo(e.target.value)}
                   />
                 </div>
+
+                {sugerirProtocolado && statusNovo !== 'protocolado' && (
+                  <div
+                    role="status"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-sol bg-sol-claro/70 px-3.5 py-2.5 text-xs text-texto"
+                  >
+                    <span>
+                      Deseja alterar o status para <strong>Protocolado</strong>?
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <Botao
+                        variante="fantasma"
+                        tamanho="sm"
+                        onClick={() => setSugerirProtocolado(false)}
+                      >
+                        Agora não
+                      </Botao>
+                      <Botao
+                        tamanho="sm"
+                        onClick={() => {
+                          setStatusNovo('protocolado');
+                          setSugerirProtocolado(false);
+                        }}
+                      >
+                        Mudar para Protocolado
+                      </Botao>
+                    </div>
+                  </div>
+                )}
 
                 <CampoTextarea
                   id="comentario-eng"
@@ -1205,27 +1263,31 @@ export function FichaProjetoPage() {
                   <p className="mt-2 text-sm text-texto/65">Sem movimentações registradas.</p>
                 ) : (
                   <ol className="mt-3 space-y-2.5">
-                    {historico.map((h) => (
-                      <li
-                        key={h.id}
-                        className="rounded-[12px] border border-linha bg-white px-4 py-3 text-xs"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-bold text-azul">
-                            {h.status_anterior
-                              ? `${LABEL_STATUS_HOMOLOGACAO[h.status_anterior]} → ${LABEL_STATUS_HOMOLOGACAO[h.status_novo]}`
-                              : LABEL_STATUS_HOMOLOGACAO[h.status_novo]}
-                          </span>
-                          <span className="text-texto/60">
-                            {formatarDataHora(h.created_at)} ·{' '}
-                            {h.autor_papel === 'engenheiro' ? 'Engenheiro' : 'EnergieWende'}
-                          </span>
-                        </div>
-                        {h.comentario && (
-                          <p className="mt-1.5 text-sm text-texto">{h.comentario}</p>
-                        )}
-                      </li>
-                    ))}
+                    {historico.map((h) => {
+                      const info = classificarItemHistorico(h);
+                      return (
+                        <li
+                          key={h.id}
+                          className="rounded-[12px] border border-linha bg-white px-4 py-3 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-full border border-linha bg-nevoa px-2 py-0.5 text-[10px] font-bold text-azul">
+                                {info.tipo}
+                              </span>
+                              <span className="font-bold text-azul">{info.titulo}</span>
+                            </div>
+                            <span className="text-texto/60">
+                              {formatarDataHora(h.created_at)} ·{' '}
+                              {h.autor_papel === 'engenheiro' ? 'Engenheiro' : 'EnergieWende'}
+                            </span>
+                          </div>
+                          {h.comentario && (
+                            <p className="mt-1.5 text-sm text-texto">{h.comentario}</p>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ol>
                 )}
               </div>
