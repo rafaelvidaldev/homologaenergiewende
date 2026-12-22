@@ -60,8 +60,8 @@ export function converterLatLngParaUtm(latitude: number, longitude: number): Coo
   }
 
   return {
-    easting: Math.round(eastingRaw * 100) / 100,
-    northing: Math.round(northingRaw * 100) / 100,
+    easting: Number(eastingRaw.toFixed(8)),
+    northing: Number(northingRaw.toFixed(7)),
     fuso,
     hemisferio,
     zonaCompleta: `${fuso}${hemisferio === 'Sul' ? 'S' : 'N'}`,
@@ -69,11 +69,37 @@ export function converterLatLngParaUtm(latitude: number, longitude: number): Coo
   };
 }
 
+/**
+ * Converte Grau Decimal (GD) para Grau, Minuto, Segundo (GMS) no padrão INPE/Celesc:
+ * ex.: -51.135585 -> "O 51 8 8.106", -27.0035934 -> "S 27 0 12.936"
+ */
+export function converterGdParaGms(valor: number, eixo: 'lat' | 'lng'): string {
+  const hem =
+    eixo === 'lat' ? (valor < 0 ? 'S' : 'N') : valor < 0 ? 'O' : 'L';
+  const abs = Math.abs(valor);
+  let graus = Math.floor(abs);
+  const minTotal = (abs - graus) * 60;
+  let minutos = Math.floor(minTotal);
+  let segundos = Number(((minTotal - minutos) * 60).toFixed(3));
+
+  if (segundos >= 60) {
+    segundos = 0;
+    minutos += 1;
+  }
+  if (minutos >= 60) {
+    minutos = 0;
+    graus += 1;
+  }
+
+  const segStr = Number.isInteger(segundos) ? String(segundos) : segundos.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+  return `${hem} ${graus} ${minutos} ${segStr}`;
+}
+
+/**
+ * Formata coordenada UTM em metros no padrão INPE/Celesc (ponto decimal, sem separador de milhar).
+ */
 export function formatarMetrosUtm(valor: number): string {
-  return new Intl.NumberFormat('pt-BR', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(valor);
+  return String(valor);
 }
 
 export function formatarUtmCompleto(utm: CoordenadasUtm): string {

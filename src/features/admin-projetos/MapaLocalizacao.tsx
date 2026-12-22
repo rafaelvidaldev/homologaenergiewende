@@ -36,6 +36,7 @@ import {
   type TipoDemarcacao,
 } from '@/domain/geometria';
 import {
+  converterGdParaGms,
   converterLatLngParaUtm,
   formatarMetrosUtm,
   formatarUtmCompleto,
@@ -584,25 +585,37 @@ export function MapaLocalizacao({
       {/* Painel automático de coordenadas Geográficas + UTM (SIRGAS 2000) e compartilhamento */}
       {latStr && lngStr && utm && linkGoogleMaps ? (
         <div className="space-y-3 rounded-[12px] border border-linha bg-nevoa p-4">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             <div>
-              <p className="text-[11px] font-medium text-texto/65">Latitude</p>
+              <p className="text-[11px] font-medium text-texto/65">Latitude (GD)</p>
               <p className="font-mono text-xs font-bold text-azul">{latStr}</p>
             </div>
             <div>
-              <p className="text-[11px] font-medium text-texto/65">Longitude</p>
-              <p className="font-mono text-xs font-bold text-azul">{lngStr}</p>
-            </div>
-            <div>
-              <p className="text-[11px] font-medium text-texto/65">UTM X (Easting)</p>
+              <p className="text-[11px] font-medium text-texto/65">Latitude (GMS)</p>
               <p className="font-mono text-xs font-bold text-azul">
-                {formatarMetrosUtm(utm.easting)} m
+                {converterGdParaGms(latitude!, 'lat')}
               </p>
             </div>
             <div>
-              <p className="text-[11px] font-medium text-texto/65">UTM Y (Northing)</p>
+              <p className="text-[11px] font-medium text-texto/65">Longitude (GD)</p>
+              <p className="font-mono text-xs font-bold text-azul">{lngStr}</p>
+            </div>
+            <div>
+              <p className="text-[11px] font-medium text-texto/65">Longitude (GMS)</p>
               <p className="font-mono text-xs font-bold text-azul">
-                {formatarMetrosUtm(utm.northing)} m
+                {converterGdParaGms(longitude!, 'lng')}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] font-medium text-texto/65">Coord X UTM (metros)</p>
+              <p className="font-mono text-xs font-bold text-azul">
+                {formatarMetrosUtm(utm.easting)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] font-medium text-texto/65">Coord Y UTM (metros)</p>
+              <p className="font-mono text-xs font-bold text-azul">
+                {formatarMetrosUtm(utm.northing)}
               </p>
             </div>
             <div>

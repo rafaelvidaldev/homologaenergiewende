@@ -11,7 +11,11 @@ import {
   limparDigitos,
 } from '@/domain/formatadores';
 import type { Projeto } from '@/domain/types';
-import { converterLatLngParaUtm, formatarMetrosUtm } from '@/domain/utm';
+import {
+  converterGdParaGms,
+  converterLatLngParaUtm,
+  formatarMetrosUtm,
+} from '@/domain/utm';
 
 export interface CampoFichaConfig {
   chave: string;
@@ -137,37 +141,49 @@ function obterUtmSeguro(p: Projeto) {
 export const CAMPOS_LOCALIZACAO: CampoFichaConfig[] = [
   {
     chave: 'latitude',
-    rotulo: () => 'Latitude',
+    rotulo: () => 'Latitude (GD)',
     valor: (p) => (p.latitude != null ? formatarCoordenada(Number(p.latitude)) : ''),
   },
   {
+    chave: 'latitude_gms',
+    rotulo: () => 'Latitude (GMS)',
+    valor: (p) => (p.latitude != null ? converterGdParaGms(Number(p.latitude), 'lat') : ''),
+    visivel: (p) => p.latitude != null,
+  },
+  {
     chave: 'longitude',
-    rotulo: () => 'Longitude',
+    rotulo: () => 'Longitude (GD)',
     valor: (p) => (p.longitude != null ? formatarCoordenada(Number(p.longitude)) : ''),
   },
   {
+    chave: 'longitude_gms',
+    rotulo: () => 'Longitude (GMS)',
+    valor: (p) => (p.longitude != null ? converterGdParaGms(Number(p.longitude), 'lng') : ''),
+    visivel: (p) => p.longitude != null,
+  },
+  {
     chave: 'utm_x',
-    rotulo: () => 'UTM X (Easting)',
+    rotulo: () => 'Coord X UTM (metros)',
     valor: (p) => {
       const utm = obterUtmSeguro(p);
-      return utm ? `${formatarMetrosUtm(utm.easting)} m` : '';
+      return utm ? formatarMetrosUtm(utm.easting) : '';
     },
     valorSomenteNumeros: (p) => {
       const utm = obterUtmSeguro(p);
-      return utm ? utm.easting.toFixed(2) : '';
+      return utm ? formatarMetrosUtm(utm.easting) : '';
     },
     visivel: (p) => p.latitude != null && p.longitude != null,
   },
   {
     chave: 'utm_y',
-    rotulo: () => 'UTM Y (Northing)',
+    rotulo: () => 'Coord Y UTM (metros)',
     valor: (p) => {
       const utm = obterUtmSeguro(p);
-      return utm ? `${formatarMetrosUtm(utm.northing)} m` : '';
+      return utm ? formatarMetrosUtm(utm.northing) : '';
     },
     valorSomenteNumeros: (p) => {
       const utm = obterUtmSeguro(p);
-      return utm ? utm.northing.toFixed(2) : '';
+      return utm ? formatarMetrosUtm(utm.northing) : '';
     },
     visivel: (p) => p.latitude != null && p.longitude != null,
   },
