@@ -39,6 +39,11 @@ const PreferenciasAvisosPage = lazy(() =>
     default: m.PreferenciasAvisosPage,
   })),
 );
+const AcompanharProjetoPage = lazy(() =>
+  import('@/features/cliente/AcompanharProjetoPage').then((m) => ({
+    default: m.AcompanharProjetoPage,
+  })),
+);
 const PainelEngenheiroPage = lazy(() =>
   import('@/features/painel/PainelEngenheiroPage').then((m) => ({
     default: m.PainelEngenheiroPage,
@@ -101,6 +106,14 @@ const router = createBrowserRouter([
       { path: '/entrar', element: <EntrarEngenheiroPage /> },
       { path: '/admin/entrar', element: <EntrarAdminPage /> },
       { path: '/definir-senha', element: <DefinirSenhaPage /> },
+      {
+        path: '/acompanhar/:token',
+        element: (
+          <ComSuspense>
+            <AcompanharProjetoPage />
+          </ComSuspense>
+        ),
+      },
 
       // Rotas exclusivas do Admin
       {

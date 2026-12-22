@@ -46,4 +46,8 @@ export const queryKeys = {
     all: ['avisos'] as const,
     lista: () => [...queryKeys.avisos.all, 'lista'] as const,
   },
+  linkCliente: {
+    all: ['linkCliente'] as const,
+    porProjeto: (projetoId: string) => [...queryKeys.linkCliente.all, projetoId] as const,
+  },
 } as const;

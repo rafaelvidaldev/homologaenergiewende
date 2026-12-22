@@ -108,6 +108,7 @@ import { SecaoPendencias } from '@/features/pendencias/SecaoPendencias';
 import { ComboboxEquipamento } from './ComboboxEquipamento';
 import { MapaLocalizacao } from './MapaLocalizacao';
 import { SecaoCreditosEnergia } from './SecaoCreditosEnergia';
+import { SecaoLinkCliente } from './SecaoLinkCliente';
 
 type StatusAutosave = 'salvo' | 'pendente' | 'salvando' | 'offline' | 'revisao';
 
@@ -2342,6 +2343,7 @@ export function ProjetoFormPage() {
               pendencias={detalhe.pendencias ?? []}
               anexos={detalhe.anexos}
             />
+            <SecaoLinkCliente projeto={detalhe.projeto} />
             <Bloco titulo="Status e histórico da homologação" fundo="nevoa">
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <div className="space-y-3">
