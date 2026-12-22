@@ -61,7 +61,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-texto/40 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-texto/40 p-2.5 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-titulo"
@@ -70,7 +70,7 @@ export function Modal({
       }}
     >
       <div
-        className={`ew-modal-in max-h-[90vh] w-full overflow-y-auto rounded-[16px] border border-linha bg-white p-6 ${LARGURAS[largura]}`}
+        className={`ew-modal-in max-h-[92dvh] w-full overflow-y-auto rounded-[16px] border border-linha bg-white p-4 sm:p-6 ${LARGURAS[largura]}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between gap-4 border-b border-linha pb-3">
@@ -81,7 +81,7 @@ export function Modal({
             type="button"
             onClick={tentarFechar}
             aria-label="Fechar modal"
-            className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-[12px] border border-linha text-texto hover:bg-nevoa"
+            className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-[12px] border border-linha text-texto hover:bg-nevoa active:scale-[0.96]"
           >
             <X className="h-4 w-4" />
           </button>

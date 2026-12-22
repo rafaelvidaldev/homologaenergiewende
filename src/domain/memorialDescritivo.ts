@@ -91,8 +91,9 @@ export function gerarMemorialDescritivo(
     `Projeto: ${codigoExibicao} | Emissão: ${dataEmissao}`,
     `Integradora: EnergieWende Energia Solar (Eletrovan Ltda.) — Videira/SC`,
     '',
-    '1. OBJETIVO',
-    `Este memorial descritivo apresenta as características técnicas, o dimensionamento e os requisitos de proteção para conexão de sistema de ${enquadramento.toLowerCase()} solar fotovoltaica ${ehHibrido ? 'híbrida com armazenamento em baterias' : 'conectada à rede (on-grid)'} à rede de distribuição da ${distribuidora}.`,
+    '1. OBJETIVO E ENQUADRAMENTO REGULATÓRIO',
+    `Este memorial descritivo apresenta as especificações técnicas, o dimensionamento do arranjo gerador e os requisitos de proteção, seccionamento e operação para conexão de sistema de ${enquadramento.toLowerCase()} solar fotovoltaica ${ehHibrido ? 'híbrida com banco de armazenamento em baterias' : 'conectada à rede (on-grid)'} à rede de distribuição de energia elétrica da ${distribuidora}.`,
+    `O empreendimento enquadra-se na modalidade de Sistema de Compensação de Energia Elétrica (SCEE), nos termos da Lei nº 14.300/2022 e da Resolução Normativa ANEEL nº 1.000/2021, operando em paralelo com a rede da distribuidora${projeto.beneficiarias && projeto.beneficiarias.length > 0 ? ' com rateio de excedentes para unidades consumidoras beneficiárias' : ' para autoconsumo local e compensação de excedentes na própria unidade consumidora'}.`,
     '',
     '2. IDENTIFICAÇÃO DO TITULAR E DA UNIDADE CONSUMIDORA',
     `Titular / Razão Social: ${textoLimpo(projeto.nome) || 'Não informado'}`,
@@ -212,12 +213,13 @@ export function gerarMemorialDescritivo(
   }
 
   linhas.push(
-    '4.4 Resumo Técnico de Potências:',
+    '4.4 Resumo Técnico de Potências e Filosofia de Operação:',
     `- Potência total de módulos (CC): ${formatarNumero(potencias.potenciaModulosKwp, 2)} kWp`,
     `- Potência nominal de inversores (CA): ${formatarNumero(potencias.potenciaInversoresKw, 2)} kW`,
     `- Relação CC/CA (FDI): ${potencias.relacaoCcCa != null ? formatarNumero(potencias.relacaoCcCa, 2) : 'Não calculada'}`,
     `- Potência de referência (menor entre CC e CA): ${formatarNumero(potenciaRef, 2)} kW`,
     `- Enquadramento regulatório: ${enquadramento === 'MINIGERAÇÃO DISTRIBUÍDA' ? 'Minigeração distribuída (> 75 kW)' : 'Microgeração distribuída (<= 75 kW)'}`,
+    `A potência instalada considerada para fins de acesso junto à distribuidora corresponde ao menor valor entre a potência nominal do(s) inversor(es) em corrente alternada e a soma das potências nominais dos módulos fotovoltaicos (${formatarNumero(potenciaRef, 2)} kW).`,
   );
   if (potencias.capacidadeBateriasKwh > 0) {
     linhas.push(
@@ -227,12 +229,12 @@ export function gerarMemorialDescritivo(
 
   linhas.push(
     '',
-    '5. PROTEÇÕES, ATERRAMENTO E OPERAÇÃO',
-    '- Proteção CC: seccionamento e Dispositivo de Proteção contra Surtos (DPS CC) adequados à tensão de string dos arranjos fotovoltaicos, conforme ABNT NBR 16690.',
-    '- Proteção CA: disjuntor termomagnético de interconexão dimensionado à corrente nominal dos inversores e DPS CA, conforme ABNT NBR 5410.',
-    '- Anti-ilhamento e qualidade de energia: proteção integrada nos inversores certificados pelo INMETRO (ABNT NBR IEC 62116), com desconexão automática em caso de ausência de rede ou desvios de tensão/frequência.',
-    '- Aterramento: equipotencialização das estruturas metálicas, carcaças dos inversores e módulos conectada ao sistema de aterramento da unidade consumidora.',
-    '- Sinalização: instalação de placa de advertência junto ao padrão de entrada e medidor bidirecional indicando a existência de geração própria.',
+    '5. PROTEÇÕES, ATERRAMENTO, SINALIZAÇÃO E OPERAÇÃO',
+    '- Proteção CC (Lado Corrente Contínua): seccionamento sob carga e Dispositivos de Proteção contra Surtos (DPS Classe II) dimensionados para a máxima tensão em circuito aberto (Voc) das strings em condições extremas de temperatura, conforme ABNT NBR 16690.',
+    '- Proteção CA (Lado Corrente Alternada): disjuntor termomagnético exclusivo de interconexão no quadro de proteção geral, coordenado com a corrente nominal de saída dos inversores e com o disjuntor do padrão de entrada, além de DPS CA Classe II conforme ABNT NBR 5410.',
+    '- Anti-ilhamento e qualidade de energia: proteção ativa e passiva integrada nos inversores certificados pelo INMETRO (ABNT NBR IEC 62116), garantindo desconexão automática em até 2 segundos em caso de perda da rede da distribuidora ou desvios de tensão e frequência fora das faixas do PRODIST Módulo 3.',
+    '- Aterramento e equipotencialização: interligação das estruturas metálicas de fixação, molduras dos módulos e carcaças dos inversores ao barramento de equipotencialização principal (BEP) e malha de aterramento da unidade consumidora, conforme ABNT NBR 5410 e NBR 16690.',
+    '- Sinalização e medição bidirecional: instalação de placa de advertência permanente ("CUIDADO: RISCO DE CHOQUE ELÉTRICO — GERAÇÃO PRÓPRIA") junto ao padrão de entrada e adequação/substituição do medidor para medição bidirecional pela distribuidora.',
   );
 
   if (projeto.beneficiarias && projeto.beneficiarias.length > 0) {
@@ -402,20 +404,22 @@ export function gerarMemorialDescritivoHtml(
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Memorial Descritivo - ${codigo} - ${cliente}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-    @page { size: A4; margin: 12mm 14mm; }
+    @page { size: A4; margin: 16mm 16mm 16mm 16mm; }
     * { box-sizing: border-box; }
     body {
       font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
       color: #15171C;
       background: #ffffff;
-      margin: 0;
+      max-width: 820px;
+      margin: 0 auto;
       padding: 20px 24px;
-      font-size: 9.5pt;
+      font-size: 9pt;
       line-height: 1.45;
       -webkit-print-color-adjust: exact;
       print-color-adjust: exact;
@@ -507,9 +511,10 @@ export function gerarMemorialDescritivoHtml(
     .bloco {
       border: 1px solid #C9D0DE;
       border-radius: 16px;
-      padding: 12px 14px;
-      margin-bottom: 10px;
+      padding: 10px 13px;
+      margin-bottom: 8px;
       background: #ffffff;
+      min-width: 0;
       break-inside: avoid;
     }
     .bloco-nevoa {
@@ -517,11 +522,12 @@ export function gerarMemorialDescritivoHtml(
     }
     .bloco-topo {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      gap: 8px;
-      margin-bottom: 8px;
-      padding-bottom: 6px;
+      gap: 6px 8px;
+      margin-bottom: 6px;
+      padding-bottom: 5px;
       border-bottom: 1px solid #C9D0DE;
     }
     h2 {
@@ -548,7 +554,13 @@ export function gerarMemorialDescritivoHtml(
     .grade-campos {
       display: grid;
       grid-template-columns: 1fr 1fr;
-      gap: 7px 12px;
+      gap: 6px 12px;
+    }
+    .campo {
+      min-width: 0;
+    }
+    .campo-largo {
+      grid-column: span 2;
     }
     .campo-rotulo {
       font-size: 7.5pt;
@@ -641,8 +653,24 @@ export function gerarMemorialDescritivoHtml(
       font-size: 7.5pt;
       color: #5B6376;
     }
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    @media screen and (max-width: 640px) {
+      html, body { max-width: 100%; overflow-x: hidden; }
+      body { padding: 12px; font-size: 9.5pt; }
+      .cabecalho { flex-direction: column; gap: 10px; padding: 12px; }
+      .meta-topo { text-align: left; }
+      .grade-2 { grid-template-columns: minmax(0, 1fr); }
+      .grade-campos { grid-template-columns: minmax(0, 1fr); }
+      .campo-largo { grid-column: span 1; }
+      .metricas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .assinatura-grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    }
     @media print {
-      body { padding: 0; }
+      body { max-width: none; padding: 0; }
       .barra-acoes { display: none; }
       .bloco, .cabecalho { break-inside: avoid; }
     }
@@ -671,11 +699,14 @@ export function gerarMemorialDescritivoHtml(
 
   <section class="bloco">
     <div class="bloco-topo">
-      <h2>1. Objetivo</h2>
+      <h2>1. Objetivo e Enquadramento Regulatório</h2>
       <span class="selo selo-sol">${ehHibrido ? 'Sistema Híbrido' : 'Sistema On-Grid'}</span>
     </div>
-    <p style="margin: 0;">
-      Este memorial descritivo apresenta as características técnicas, o dimensionamento dos equipamentos e os requisitos de proteção para conexão de sistema de <strong>${escaparHtml(enquadramento.toLowerCase())}</strong> solar fotovoltaica ${ehHibrido ? 'híbrida com armazenamento em baterias' : 'conectada à rede (on-grid)'} à rede de distribuição da <strong>${distribuidora}</strong>.
+    <p style="margin: 0 0 6px;">
+      Este memorial descritivo apresenta as especificações técnicas, o dimensionamento do arranjo gerador e os requisitos de proteção, seccionamento e operação para conexão de sistema de <strong>${escaparHtml(enquadramento.toLowerCase())}</strong> solar fotovoltaica ${ehHibrido ? 'híbrida com armazenamento em baterias' : 'conectada à rede (on-grid)'} à rede de distribuição da <strong>${distribuidora}</strong>.
+    </p>
+    <p style="margin: 0; color: #3A4152;">
+      O empreendimento enquadra-se no Sistema de Compensação de Energia Elétrica (SCEE), nos termos da Lei nº 14.300/2022 e da Resolução Normativa ANEEL nº 1.000/2021, operando em paralelo com a rede da distribuidora${projeto.beneficiarias && projeto.beneficiarias.length > 0 ? ' com rateio de excedentes para unidades consumidoras beneficiárias' : ' para autoconsumo local e compensação de excedentes na própria unidade consumidora'}.
     </p>
   </section>
 
@@ -698,7 +729,7 @@ export function gerarMemorialDescritivoHtml(
     <section class="bloco">
       <div class="bloco-topo"><h2>3. Localização e SIRGAS 2000</h2></div>
       <div class="grade-campos">
-        <div class="campo" style="grid-column: span 2;">
+        <div class="campo campo-largo">
           <div class="campo-rotulo">Endereço da instalação</div>
           <div class="campo-valor">${escaparHtml(formatarEnderecoCompleto(projeto) || 'Não informado')}</div>
         </div>
@@ -749,42 +780,46 @@ export function gerarMemorialDescritivoHtml(
     ${
       modulos.length > 0
         ? `<h3>4.1 Módulos Fotovoltaicos</h3>
-           <table>
+           <div class="table-wrap"><table>
              <thead><tr><th class="num">Qtd</th><th>Marca / Modelo</th><th class="num">Unit.</th><th class="num">Subtotal</th><th>INMETRO</th></tr></thead>
              <tbody>${linhasModulos}</tbody>
-           </table>`
+           </table></div>`
         : ''
     }
 
     ${
       inversores.length > 0
         ? `<h3>4.2 Inversores</h3>
-           <table>
+           <div class="table-wrap"><table>
              <thead><tr><th class="num">Qtd</th><th>Marca / Modelo</th><th>Tipo / Fases</th><th class="num">Unit.</th><th class="num">Subtotal</th><th>INMETRO</th></tr></thead>
              <tbody>${linhasInversores}</tbody>
-           </table>`
+           </table></div>`
         : ''
     }
 
     ${
       baterias.length > 0
         ? `<h3>4.3 Sistema de Armazenamento (Baterias — ${escaparHtml(formatarNumero(potencias.capacidadeBateriasKwh, 2))} kWh)</h3>
-           <table>
+           <div class="table-wrap"><table>
              <thead><tr><th class="num">Qtd</th><th>Marca / Modelo</th><th>Tecnologia</th><th class="num">Unit.</th><th class="num">Subtotal</th><th>INMETRO</th></tr></thead>
              <tbody>${linhasBaterias}</tbody>
-           </table>`
+           </table></div>`
         : ''
     }
+    <p style="margin: 8px 0 0; font-size: 8.5pt; color: #3A4152;">
+      A potência instalada considerada para fins de acesso junto à distribuidora corresponde ao menor valor entre a potência nominal dos inversores (CA) e a soma das potências dos módulos fotovoltaicos (CC), totalizando <strong>${escaparHtml(formatarNumero(potenciaRef, 2))} kW</strong>.
+    </p>
   </section>
 
   <section class="bloco">
-    <div class="bloco-topo"><h2>5. Proteções, Aterramento e Normas Aplicáveis</h2></div>
+    <div class="bloco-topo"><h2>5. Proteções, Aterramento, Sinalização e Normas Aplicáveis</h2></div>
     <ul>
-      <li><strong>Proteção CC:</strong> seccionamento e DPS CC adequados à tensão das strings fotovoltaicas, conforme ABNT NBR 16690.</li>
-      <li><strong>Proteção CA:</strong> disjuntor termomagnético de interconexão dimensionado à corrente nominal dos inversores e DPS CA, conforme ABNT NBR 5410.</li>
-      <li><strong>Anti-ilhamento:</strong> proteção integrada aos inversores certificados pelo INMETRO (ABNT NBR IEC 62116), com desconexão automática em ausência de rede ou desvios de tensão/frequência.</li>
-      <li><strong>Aterramento e sinalização:</strong> equipotencialização das estruturas e carcaças ao aterramento da UC e placa de advertência junto ao padrão de entrada e medidor bidirecional.</li>
-      <li><strong>Normas:</strong> Lei nº 14.300/2022, REN ANEEL nº 1.000/2021, PRODIST Módulo 3, NT Celesc (I-313.0014), ABNT NBR 16690, NBR 5410 e NBR 16274.</li>
+      <li><strong>Proteção CC (Lado Corrente Contínua):</strong> seccionamento sob carga e Dispositivos de Proteção contra Surtos (DPS Classe II) dimensionados para a máxima tensão em circuito aberto (Voc) das strings em condições extremas de temperatura, conforme ABNT NBR 16690.</li>
+      <li><strong>Proteção CA (Lado Corrente Alternada):</strong> disjuntor termomagnético exclusivo de interconexão no quadro de proteção geral, coordenado com a corrente nominal dos inversores e com o disjuntor do padrão de entrada, além de DPS CA Classe II conforme ABNT NBR 5410.</li>
+      <li><strong>Anti-ilhamento e qualidade de energia:</strong> proteção ativa e passiva integrada aos inversores certificados pelo INMETRO (ABNT NBR IEC 62116), com desconexão automática em até 2 segundos em caso de ausência de rede ou desvios de tensão/frequência fora das faixas do PRODIST Módulo 3.</li>
+      <li><strong>Aterramento e equipotencialização:</strong> interligação das estruturas de suporte, molduras dos módulos e carcaças dos inversores ao barramento de equipotencialização principal (BEP) e malha de aterramento da unidade consumidora, conforme ABNT NBR 5410 e NBR 16690.</li>
+      <li><strong>Sinalização e medição bidirecional:</strong> instalação de placa de advertência permanente (<em>"CUIDADO: RISCO DE CHOQUE ELÉTRICO — GERAÇÃO PRÓPRIA"</em>) junto ao padrão de entrada e adequação pela distribuidora para medição bidirecional.</li>
+      <li><strong>Normas e regulamentação:</strong> Lei nº 14.300/2022, REN ANEEL nº 1.000/2021, PRODIST Módulo 3, NT Celesc (I-313.0014), ABNT NBR 16690, NBR 5410, NBR 16274 e Portarias INMETRO vigentes.</li>
     </ul>
   </section>
 

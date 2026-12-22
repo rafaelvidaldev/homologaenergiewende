@@ -42,14 +42,14 @@ export function CampoCopiavel({ rotulo, valor, valorSomenteNumeros }: CampoCopia
         <p className="mt-0.5 break-words text-base font-semibold text-texto">{valor}</p>
       </div>
 
-      <div className="no-print flex shrink-0 items-center gap-1.5">
+      <div className="no-print flex shrink-0 items-center gap-2">
         {valorSomenteNumeros && valorSomenteNumeros !== valor && (
           <BalaoComPeso texto="Copiar só números">
             <button
               type="button"
               onClick={() => void handleCopiar('numeros')}
               aria-label={`Copiar somente números de ${rotulo}`}
-              className="flex h-10 min-w-[40px] cursor-pointer items-center justify-center rounded-[10px] border border-[var(--color-borda-sutil)] bg-white px-2 font-mono text-xs font-bold text-azul transition-transform duration-150 hover:bg-nevoa active:scale-[0.95]"
+              className="flex h-11 min-w-[44px] cursor-pointer items-center justify-center rounded-[10px] border border-[var(--color-borda-sutil)] bg-white px-2 font-mono text-xs font-bold text-azul transition-transform duration-150 hover:bg-nevoa active:scale-[0.95] sm:h-10 sm:min-w-[40px]"
             >
               {copiado === 'numeros' ? <Check className="h-4 w-4 text-azul" /> : '123'}
             </button>
@@ -61,7 +61,7 @@ export function CampoCopiavel({ rotulo, valor, valorSomenteNumeros }: CampoCopia
             type="button"
             onClick={() => void handleCopiar('normal')}
             aria-label={`Copiar ${rotulo}`}
-            className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-[10px] border border-[var(--color-borda-sutil)] bg-nevoa text-azul transition-[background-color,color,border-color,transform] duration-150 hover:border-azul hover:bg-azul hover:text-white active:scale-[0.95]"
+            className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-[10px] border border-[var(--color-borda-sutil)] bg-nevoa text-azul transition-[background-color,color,border-color,transform] duration-150 hover:border-azul hover:bg-azul hover:text-white active:scale-[0.95] sm:h-10 sm:w-10"
           >
             {copiado === 'normal' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
           </button>

@@ -34,6 +34,8 @@
     font-family: var(--font-sans);
     color: var(--color-texto);
     background-color: #ffffff;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
   }
 
   /* 05. Ícone no peso do texto (harmonizado com Plus Jakarta Sans 600) */

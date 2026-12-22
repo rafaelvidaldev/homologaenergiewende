@@ -147,7 +147,7 @@ describe('memorialDescritivo', () => {
 
     const memorial = gerarMemorialDescritivo(projeto, itens);
     expect(memorial).toContain('MINIGERAÇÃO DISTRIBUÍDA FOTOVOLTAICA');
-    expect(memorial).toContain('híbrida com armazenamento em baterias');
+    expect(memorial).toContain('híbrida com banco de armazenamento em baterias');
     expect(memorial).toContain('4.3 Sistema de Armazenamento (Baterias):');
     expect(memorial).toContain('6. DISTRIBUIÇÃO / RATEIO DE CRÉDITOS DE ENERGIA (Total alocado: 40,00%)');
     expect(memorial).toContain('UC 87654321');

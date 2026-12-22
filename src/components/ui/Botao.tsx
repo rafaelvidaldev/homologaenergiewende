@@ -24,9 +24,9 @@ const ESTILOS_VARIANTE: Record<Variante, string> = {
 };
 
 const ESTILOS_TAMANHO: Record<Tamanho, string> = {
-  sm: 'min-h-[36px] px-3 py-1.5 text-xs',
-  md: 'min-h-[42px] px-4 py-2 text-sm',
-  lg: 'min-h-[46px] px-5 py-2.5 text-base',
+  sm: 'min-h-[44px] sm:min-h-[36px] px-3 py-1.5 text-xs',
+  md: 'min-h-[44px] sm:min-h-[42px] px-4 py-2 text-sm',
+  lg: 'min-h-[48px] sm:min-h-[46px] px-5 py-2.5 text-base',
 };
 
 export function Botao({

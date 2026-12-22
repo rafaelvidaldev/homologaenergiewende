@@ -639,7 +639,7 @@ export function FichaProjetoPage() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
             {sessao?.perfil.papel === 'admin' && (
               <Link to={`/admin/projetos/${projeto.id}`}>
                 <Botao variante="secundario">
@@ -1313,7 +1313,7 @@ export function FichaProjetoPage() {
                   placeholder="Observação opcional sobre o andamento..."
                 />
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
                   <Botao type="submit" carregando={salvandoStatus}>
                     Salvar status
                   </Botao>
@@ -1345,7 +1345,7 @@ export function FichaProjetoPage() {
                           className="rounded-[12px] border border-linha bg-white px-4 py-3 text-xs"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex flex-wrap items-center gap-2">
+                            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
                               <span className="rounded-full border border-linha bg-nevoa px-2 py-0.5 text-[10px] font-bold text-azul">
                                 {info.tipo}
                               </span>
@@ -1401,7 +1401,7 @@ export function FichaProjetoPage() {
               value={responsavelMemorial}
               onChange={(e) => setResponsavelMemorial(e.target.value)}
             />
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
               <Botao type="button" variante="secundario" onClick={() => void handleCopiarMemorial()}>
                 <Copy className="h-4 w-4" />
                 Copiar texto
@@ -1410,7 +1410,11 @@ export function FichaProjetoPage() {
                 <Download className="h-4 w-4" />
                 Baixar .txt
               </Botao>
-              <Botao type="button" onClick={handleImprimirMemorialPdf}>
+              <Botao
+                type="button"
+                className="col-span-2 sm:col-span-1"
+                onClick={handleImprimirMemorialPdf}
+              >
                 <Printer className="h-4 w-4" />
                 Imprimir / PDF
               </Botao>
@@ -1420,7 +1424,7 @@ export function FichaProjetoPage() {
           <iframe
             title="Pré-visualização do Memorial Descritivo"
             srcDoc={memorialHtml}
-            className="h-[58vh] w-full rounded-[12px] border border-linha bg-white"
+            className="h-[55dvh] w-full rounded-[12px] border border-linha bg-white sm:h-[62vh]"
           />
         </div>
       </Modal>
