@@ -70,7 +70,7 @@ export function Modal({
       }}
     >
       <div
-        className={`max-h-[90vh] w-full overflow-y-auto rounded-[16px] border border-linha bg-white p-6 ${LARGURAS[largura]}`}
+        className={`ew-modal-in max-h-[90vh] w-full overflow-y-auto rounded-[16px] border border-linha bg-white p-6 ${LARGURAS[largura]}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between gap-4 border-b border-linha pb-3">

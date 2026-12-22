@@ -122,6 +122,21 @@
   animation: ewPopoverIn 170ms var(--ease-out-quart) both;
 }
 
+@keyframes ewModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ew-modal-in {
+  animation: ewModalIn 200ms var(--ease-out-quart) both;
+}
+
 /* 10. Onda do preenchimento líquido */
 @keyframes ewLiquidWave {
   0% {
@@ -140,8 +155,15 @@
   .ew-shimmer,
   .ew-blur-reveal,
   .ew-popover-in,
+  .ew-modal-in,
   .ew-liquid-wave {
     animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
   }
 }
 

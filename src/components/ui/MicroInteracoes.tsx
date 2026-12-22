@@ -68,7 +68,7 @@ export function BotaoElastico({ ativo, onChange, label, id }: BotaoElasticoProps
 }
 
 // ============================================================================
-// 2. Segurar pra confirmar: soltou antes, volta tudo
+// 2. Segurar pra confirmar: soltou antes, volta tudo (GPU scaleX + pointer capture)
 // ============================================================================
 interface BotaoSegurarConfirmarProps {
   label: string;
@@ -91,33 +91,63 @@ export function BotaoSegurarConfirmar({
 }: BotaoSegurarConfirmarProps) {
   const [progresso, setProgresso] = useState(0);
   const [segurando, setSegurando] = useState(false);
+  const [confirmado, setConfirmado] = useState(false);
   const inicioRef = useRef<number | null>(null);
   const rafRef = useRef<number | null>(null);
   const confirmadoRef = useRef(false);
+  const pointerIdRef = useRef<number | null>(null);
+  const btnRef = useRef<HTMLButtonElement | null>(null);
 
-  const cancelar = () => {
+  const pararAnimacao = () => {
     if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
     rafRef.current = null;
     inicioRef.current = null;
+  };
+
+  const cancelar = () => {
+    pararAnimacao();
+    if (
+      pointerIdRef.current != null &&
+      btnRef.current?.hasPointerCapture?.(pointerIdRef.current)
+    ) {
+      try {
+        btnRef.current.releasePointerCapture(pointerIdRef.current);
+      } catch {
+        // ignora se já liberado
+      }
+    }
+    pointerIdRef.current = null;
     setSegurando(false);
     setProgresso(0);
   };
 
-  useEffect(() => () => cancelar(), []);
+  useEffect(() => () => pararAnimacao(), []);
 
-  function iniciar() {
-    if (disabled) return;
+  function iniciar(pointerId?: number) {
+    if (disabled || segurando) return;
     confirmadoRef.current = false;
+    setConfirmado(false);
     setSegurando(true);
     inicioRef.current = performance.now();
 
+    if (pointerId != null && btnRef.current?.setPointerCapture) {
+      try {
+        btnRef.current.setPointerCapture(pointerId);
+        pointerIdRef.current = pointerId;
+      } catch {
+        // ignora em browsers sem suporte
+      }
+    }
+
     const tick = (agora: number) => {
       if (inicioRef.current == null) return;
-      const pct = Math.min(100, ((agora - inicioRef.current) / duracaoMs) * 100);
+      const pct = Math.min(1, (agora - inicioRef.current) / duracaoMs);
       setProgresso(pct);
-      if (pct >= 100) {
+      if (pct >= 1) {
         confirmadoRef.current = true;
         cancelar();
+        setConfirmado(true);
+        window.setTimeout(() => setConfirmado(false), 450);
         onConfirmar();
         return;
       }
@@ -132,20 +162,26 @@ export function BotaoSegurarConfirmar({
       ? 'border-red-300 bg-white text-red-700 hover:bg-red-50'
       : 'border-[var(--color-borda-sutil)] bg-nevoa text-azul hover:bg-linha/40';
 
-  const fillEstilo = variante === 'perigo' ? 'bg-red-600/18' : 'bg-azul/15';
+  const fillEstilo = variante === 'perigo' ? 'bg-red-600/20' : 'bg-azul/18';
 
   return (
     <button
+      ref={btnRef}
       type="button"
       disabled={disabled}
-      onPointerDown={iniciar}
+      onPointerDown={(e) => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        iniciar(e.pointerId);
+      }}
       onPointerUp={() => {
         if (!confirmadoRef.current) cancelar();
       }}
-      onPointerLeave={() => {
+      onPointerCancel={() => {
+        if (!confirmadoRef.current) cancelar();
+      }}
+      onLostPointerCapture={() => {
         if (segurando && !confirmadoRef.current) cancelar();
       }}
-      onPointerCancel={cancelar}
       onKeyDown={(e) => {
         if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
           e.preventDefault();
@@ -158,18 +194,23 @@ export function BotaoSegurarConfirmar({
         }
       }}
       title="Mantenha pressionado para confirmar"
-      className={`relative inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-[12px] border px-3.5 py-2 text-xs font-semibold select-none transition-transform duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${baseEstilo}`}
+      className={`relative inline-flex min-h-[40px] touch-none cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-[12px] border px-3.5 py-2 text-xs font-semibold select-none transition-transform duration-150 ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 ${baseEstilo} ${
+        confirmado ? 'scale-[1.02]' : ''
+      }`}
     >
       <span
         aria-hidden="true"
-        className={`pointer-events-none absolute inset-y-0 left-0 ${fillEstilo} ${
-          segurando ? 'transition-none' : 'transition-[width] duration-250 ease-out'
+        className={`pointer-events-none absolute inset-0 ${fillEstilo} ${
+          segurando ? 'transition-none' : 'transition-transform duration-250 [transition-timing-function:var(--ease-out-quart)]'
         }`}
-        style={{ width: `${progresso}%` }}
+        style={{
+          transform: `scaleX(${progresso})`,
+          transformOrigin: 'left center',
+        }}
       />
       <span className="relative z-10 inline-flex items-center gap-1.5">
         {icone}
-        {segurando ? labelSegurando : label}
+        {confirmado ? 'Confirmado!' : segurando ? labelSegurando : label}
       </span>
     </button>
   );
@@ -189,10 +230,12 @@ export function BotaoIma({
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [ativo, setAtivo] = useState(false);
 
   function handleMouseMove(e: ReactMouseEvent<HTMLDivElement>) {
     if (!ref.current) return;
     if (window.matchMedia('(pointer: coarse)').matches) return;
+    setAtivo(true);
     const rect = ref.current.getBoundingClientRect();
     const relX = (e.clientX - (rect.left + rect.width / 2)) / (rect.width / 2);
     const relY = (e.clientY - (rect.top + rect.height / 2)) / (rect.height / 2);
@@ -206,8 +249,15 @@ export function BotaoIma({
     <div
       ref={ref}
       onMouseMove={handleMouseMove}
-      onMouseLeave={() => setOffset({ x: 0, y: 0 })}
-      className={`inline-block transition-transform duration-200 [transition-timing-function:var(--ease-out-quart)] ${className}`}
+      onMouseLeave={() => {
+        setAtivo(false);
+        setOffset({ x: 0, y: 0 });
+      }}
+      className={`inline-block transition-transform ${
+        ativo
+          ? 'duration-75 ease-out'
+          : 'duration-300 [transition-timing-function:var(--ease-spring)]'
+      } ${className}`}
       style={{ transform: `translate3d(${offset.x}px, ${offset.y}px, 0)` }}
     >
       {children}
@@ -244,8 +294,18 @@ export function AbasDeslizantes<T extends string>({
 
   useLayoutEffect(() => {
     const container = containerRef.current;
-    const btn = btnsRef.current[valor];
-    if (!container || !btn) return;
+    if (!container) return;
+
+    const atualizarPill = () => {
+      const btn = btnsRef.current[valor];
+      if (!btn) return;
+      const cRect = container.getBoundingClientRect();
+      const bRect = btn.getBoundingClientRect();
+      setPill({
+        left: bRect.left - cRect.left + container.scrollLeft,
+        right: cRect.right - bRect.right - container.scrollLeft,
+      });
+    };
 
     const novoIdx = opcoes.findIndex((o) => o.valor === valor);
     if (novoIdx !== anteriorIdxRef.current) {
@@ -253,12 +313,10 @@ export function AbasDeslizantes<T extends string>({
       anteriorIdxRef.current = novoIdx;
     }
 
-    const cRect = container.getBoundingClientRect();
-    const bRect = btn.getBoundingClientRect();
-    setPill({
-      left: bRect.left - cRect.left,
-      right: cRect.right - bRect.right,
-    });
+    atualizarPill();
+    const obs = new ResizeObserver(atualizarPill);
+    obs.observe(container);
+    return () => obs.disconnect();
   }, [valor, opcoes]);
 
   return (
@@ -266,7 +324,7 @@ export function AbasDeslizantes<T extends string>({
       ref={containerRef}
       role="tablist"
       aria-label={ariaLabel}
-      className="relative inline-flex rounded-[12px] border border-[var(--color-borda-sutil)] bg-nevoa p-1"
+      className="relative inline-flex max-w-full overflow-x-auto rounded-[12px] border border-[var(--color-borda-sutil)] bg-nevoa p-1"
     >
       {pill && (
         <span
@@ -531,6 +589,12 @@ export function BalaoComPeso({ texto, children }: BalaoComPesoProps) {
   const ultimoXRef = useRef<number | null>(null);
   const resetTimerRef = useRef<number | null>(null);
 
+  useEffect(() => {
+    return () => {
+      if (resetTimerRef.current) window.clearTimeout(resetTimerRef.current);
+    };
+  }, []);
+
   function handleMouseMove(e: ReactMouseEvent<HTMLDivElement>) {
     if (ultimoXRef.current != null) {
       const dx = e.clientX - ultimoXRef.current;
@@ -557,7 +621,7 @@ export function BalaoComPeso({ texto, children }: BalaoComPesoProps) {
       {visivel && (
         <div
           role="tooltip"
-          className="pointer-events-none absolute bottom-[calc(100%+8px)] left-1/2 z-40 whitespace-nowrap rounded-[8px] border border-white/10 bg-[var(--color-escuro-base)] px-2.5 py-1 text-[11px] font-semibold text-white shadow-[0_8px_20px_rgb(0_0_0_/_0.25)] transition-transform duration-150 [transition-timing-function:var(--ease-out-quart)]"
+          className="ew-popover-in pointer-events-none absolute bottom-[calc(100%+8px)] left-1/2 z-40 whitespace-nowrap rounded-[8px] border border-white/10 bg-[var(--color-escuro-base)] px-2.5 py-1 text-[11px] font-semibold text-white shadow-[0_8px_20px_rgb(0_0_0_/_0.25)] transition-transform duration-150 [transition-timing-function:var(--ease-out-quart)]"
           style={{
             transform: `translateX(-50%) rotate(${inclinacao}deg)`,
             transformOrigin: 'bottom center',
