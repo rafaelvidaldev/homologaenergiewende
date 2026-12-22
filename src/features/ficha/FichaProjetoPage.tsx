@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -160,9 +160,15 @@ export function FichaProjetoPage() {
   const [checklist, setChecklist] = useState<ChecklistEngenheiro>({});
   const [salvandoChecklist, setSalvandoChecklist] = useState(false);
 
+  const vistoEnviadoRef = useRef<string | null>(null);
+  const ultimaSincFormRef = useRef<string | null>(null);
+
   useEffect(() => {
     if (!id || !detalhe) return;
     const p = detalhe.projeto;
+    const chaveSinc = `${id}:${p.updated_at}`;
+    if (ultimaSincFormRef.current === chaveSinc) return;
+    ultimaSincFormRef.current = chaveSinc;
 
     if (p.status !== 'rascunho') {
       setStatusNovo(p.status);
@@ -171,11 +177,35 @@ export function FichaProjetoPage() {
     setProtocolo(p.protocolo_celesc ?? '');
     setDataProtocolo(normalizarDataIso(p.data_protocolo));
     setChecklist(p.checklist_engenharia ?? {});
+  }, [id, detalhe]);
 
-    void marcarVisto(id).then(() => {
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
-    });
-  }, [id, detalhe, queryClient]);
+  useEffect(() => {
+    if (!id || !detalhe || !sessao) return;
+    if (vistoEnviadoRef.current === id) return;
+    // Admin abrindo pela visão do engenheiro não limpa o selo "Atualizado pelo engenheiro"
+    // e não marca visto_engenheiro_em.
+    if (sessao.perfil.papel !== 'engenheiro') {
+      vistoEnviadoRef.current = id;
+      return;
+    }
+    if (detalhe.projeto.visto_engenheiro_em) {
+      vistoEnviadoRef.current = id;
+      return;
+    }
+
+    vistoEnviadoRef.current = id;
+    void marcarVisto(id, 'painel')
+      .then((res) => {
+        if (res.updated) {
+          void queryClient.invalidateQueries({
+            queryKey: queryKeys.projetos.lista({ status: 'todos', busca: '' }),
+          });
+        }
+      })
+      .catch(() => {
+        // Silencioso: não bloqueia visualização da ficha
+      });
+  }, [id, detalhe, sessao, queryClient]);
 
   const resumoPotencias = useMemo(
     () => calcularPotencias(detalhe?.itens ?? []),

@@ -217,6 +217,7 @@ export function ProjetoFormPage() {
   const ultimaAssinaturaSalvaServidorRef = useRef<string>('');
   const syncEmAndamentoRef = useRef(false);
   const permitirSaidaSemBloqueioRef = useRef(false);
+  const vistoAdminEnviadoRef = useRef<string | null>(null);
 
   // Admin status panel (edição)
   const [novoStatusAdmin, setNovoStatusAdmin] = useState<StatusHomologacao>('rascunho');
@@ -417,9 +418,22 @@ export function ProjetoFormPage() {
           setStatusAutosave('salvo');
         }
 
-        void marcarVisto(p.id).then(() => {
-          void queryClient.invalidateQueries({ queryKey: queryKeys.projetos.all });
-        });
+        const temAtualizacaoEngenheiro =
+          Boolean(p.atualizado_engenheiro_em) &&
+          (!p.visto_admin_em ||
+            new Date(p.atualizado_engenheiro_em!).getTime() >
+              new Date(p.visto_admin_em).getTime());
+
+        if (temAtualizacaoEngenheiro && vistoAdminEnviadoRef.current !== p.id) {
+          vistoAdminEnviadoRef.current = p.id;
+          void marcarVisto(p.id, 'admin').then((res) => {
+            if (res.updated) {
+              void queryClient.invalidateQueries({
+                queryKey: queryKeys.projetos.lista({ status: 'todos', busca: '' }),
+              });
+            }
+          });
+        }
       } else if (!id) {
         if (rascunhoLocal) {
           aplicarDadosNoFormulario(rascunhoLocal.payload, rascunhoLocal.itens);
@@ -2207,7 +2221,7 @@ export function ProjetoFormPage() {
       </div>
 
       {/* Rodapé fixo com indicador discreto + ações claramente diferenciadas */}
-      <div className="no-print fixed right-0 bottom-0 left-0 z-20 border-t border-linha bg-white/95 backdrop-blur-xs">
+      <div className="no-print fixed right-0 bottom-0 left-0 z-40 border-t border-linha bg-white/95 backdrop-blur-xs">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="hidden sm:block">{renderIndicadorStatus()}</div>
 

@@ -33,7 +33,7 @@ export function MiniMapaSatelite({
 }: MiniMapaSateliteProps) {
   return (
     <div className="no-print mt-3 space-y-2.5">
-      <div className="overflow-hidden rounded-[12px] border border-linha">
+      <div className="relative z-0 isolate overflow-hidden rounded-[12px] border border-linha">
         <MapContainer
           center={[latitude, longitude]}
           zoom={19}

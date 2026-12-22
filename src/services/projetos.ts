@@ -192,11 +192,17 @@ export async function excluirAnexoProjeto(anexo: ProjetoAnexo): Promise<void> {
   });
 }
 
-export async function marcarVisto(projetoId: string): Promise<void> {
-  await apiRequest(`/api/projetos?id=${encodeURIComponent(projetoId)}`, {
-    method: 'PATCH',
-    body: JSON.stringify({ action: 'marcar_visto' }),
-  });
+export async function marcarVisto(
+  projetoId: string,
+  escopo: 'admin' | 'painel' = 'painel',
+): Promise<{ ok: boolean; updated?: boolean }> {
+  return apiRequest<{ ok: boolean; updated?: boolean }>(
+    `/api/projetos?id=${encodeURIComponent(projetoId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ action: 'marcar_visto', escopo }),
+    },
+  );
 }
 
 export async function confirmarRevisoesEngenheiro(projetoId: string): Promise<void> {

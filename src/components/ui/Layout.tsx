@@ -16,7 +16,7 @@ export function LayoutAdmin({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-white text-texto">
-      <header className="no-print sticky top-0 z-30 border-b border-linha bg-white">
+      <header className="no-print sticky top-0 z-40 border-b border-linha bg-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-4">
             <Link to="/admin" className="flex items-center">
@@ -90,7 +90,7 @@ export function LayoutEngenheiro({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-white text-texto">
-      <header className="no-print sticky top-0 z-30 border-b border-linha bg-white">
+      <header className="no-print sticky top-0 z-40 border-b border-linha bg-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
           <Link to="/painel" className="flex items-center gap-3">
             <img

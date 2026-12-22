@@ -384,7 +384,7 @@ export function MapaLocalizacao({
       )}
 
       {/* Mapa de alta resolução (Google Híbrido / Satélite / Mapa + Esri/OSM) com zoom até 22 */}
-      <div className="overflow-hidden rounded-[12px] border border-linha">
+      <div className="relative z-0 isolate overflow-hidden rounded-[12px] border border-linha">
         <MapContainer
           center={posicao ?? CENTRO_PADRAO}
           zoom={posicao ? 19 : 14}

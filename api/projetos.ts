@@ -504,20 +504,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const action = String(body.action ?? '');
 
       if (action === 'marcar_visto') {
+        const escopo = body.escopo === 'admin' ? 'admin' : 'painel';
+
         if (sessao.papel === 'engenheiro') {
-          await pool.query(
+          const upd = await pool.query(
             `update public.projetos
-             set visto_engenheiro_em = coalesce(visto_engenheiro_em, now())
-             where id = $1 and status <> 'rascunho'`,
+             set visto_engenheiro_em = now()
+             where id = $1
+               and status <> 'rascunho'
+               and visto_engenheiro_em is null`,
             [id],
           );
-        } else {
-          await pool.query(
-            `update public.projetos set visto_admin_em = now() where id = $1`,
-            [id],
-          );
+          return res.status(200).json({ ok: true, updated: (upd.rowCount ?? 0) > 0 });
         }
-        return res.status(200).json({ ok: true });
+
+        // Admin só limpa o selo "Atualizado pelo engenheiro" quando abre pela área admin.
+        // Abrir pela visão do engenheiro (/painel/projetos/:id) não altera visto_admin_em nem visto_engenheiro_em.
+        if (sessao.papel === 'admin' && escopo === 'admin') {
+          const upd = await pool.query(
+            `update public.projetos
+             set visto_admin_em = now()
+             where id = $1
+               and atualizado_engenheiro_em is not null
+               and (visto_admin_em is null or atualizado_engenheiro_em > visto_admin_em)`,
+            [id],
+          );
+          return res.status(200).json({ ok: true, updated: (upd.rowCount ?? 0) > 0 });
+        }
+
+        return res.status(200).json({ ok: true, updated: false });
       }
 
       if (action === 'confirmar_revisoes_engenheiro') {
