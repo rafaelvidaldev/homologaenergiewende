@@ -19,6 +19,7 @@ import { converterGdParaGms, converterLatLngParaUtm, formatarMetrosUtm } from '.
 export interface OpcoesMemorial {
   dataEmissao?: Date;
   responsavelTecnico?: string;
+  ocultarBarraAcoes?: boolean;
 }
 
 function textoLimpo(valor: string | null | undefined): string {
@@ -272,108 +273,551 @@ export function gerarMemorialDescritivo(
 }
 
 /**
- * Gera uma versão HTML A4 limpa do Memorial Descritivo para visualização e impressão / PDF.
+ * Gera uma versão HTML A4 no padrão visual Clareza do Memorial Descritivo para visualização e impressão / PDF.
  */
 export function gerarMemorialDescritivoHtml(
   projeto: Projeto,
   itens: ProjetoItem[],
   opcoes: OpcoesMemorial = {},
 ): string {
-  const texto = gerarMemorialDescritivo(projeto, itens, opcoes);
+  const potencias = calcularPotencias(itens);
+  const ehHibrido = detectarSistemaHibrido(itens);
+  const potenciaRef = potencias.potenciaReferenciaKw ?? 0;
+  const enquadramento =
+    potenciaRef > 75 ? 'MINIGERAÇÃO DISTRIBUÍDA' : 'MICROGERAÇÃO DISTRIBUÍDA';
   const codigo = escaparHtml(textoLimpo(projeto.codigo) || 'Rascunho');
   const cliente = escaparHtml(textoLimpo(projeto.nome) || 'Projeto Fotovoltaico');
+  const dataEmissao = formatarData((opcoes.dataEmissao ?? new Date()).toISOString());
+  const distribuidora = escaparHtml(textoLimpo(projeto.distribuidora) || 'Celesc');
 
-  const blocosHtml = texto
-    .split('\n')
-    .map((linha) => {
-      if (!linha.trim()) return '<div class="espaco"></div>';
-      if (/^(MEMORIAL DESCRITIVO|[1-9]\.\s|[1-9]\.[1-9]\s)/.test(linha)) {
-        const ehTituloPrincipal = linha.startsWith('MEMORIAL DESCRITIVO');
-        const ehSecao = /^[1-9]\.\s/.test(linha);
-        const cls = ehTituloPrincipal ? 'titulo' : ehSecao ? 'secao' : 'subsecao';
-        return `<div class="${cls}">${escaparHtml(linha)}</div>`;
-      }
-      return `<div class="linha">${escaparHtml(linha)}</div>`;
+  const modulos = itens.filter((i) => i.snapshot.tipo === 'modulo' && i.quantidade > 0);
+  const inversores = itens.filter((i) => i.snapshot.tipo === 'inversor' && i.quantidade > 0);
+  const baterias = itens.filter((i) => i.snapshot.tipo === 'bateria' && i.quantidade > 0);
+
+  const utm =
+    projeto.latitude != null && projeto.longitude != null
+      ? converterLatLngParaUtm(projeto.latitude, projeto.longitude)
+      : null;
+
+  const rotuloDoc = projeto.tipo_pessoa === 'juridica' ? 'CNPJ' : 'CPF';
+  const docFormatado = textoLimpo(projeto.documento)
+    ? formatarDocumento(projeto.documento, projeto.tipo_pessoa)
+    : 'Não informado';
+  const respTec = escaparHtml(
+    textoLimpo(opcoes.responsavelTecnico) || '________________________________________',
+  );
+  const cidadeUf = escaparHtml(
+    `${textoLimpo(projeto.cidade) || 'Videira'}/${textoLimpo(projeto.uf) || 'SC'}`,
+  );
+
+  const campo = (rotulo: string, valor: string) => `
+    <div class="campo">
+      <div class="campo-rotulo">${escaparHtml(rotulo)}</div>
+      <div class="campo-valor">${escaparHtml(valor || 'Não informado')}</div>
+    </div>`;
+
+  const linhasModulos = modulos
+    .map((m) => {
+      const wp = m.snapshot.potencia_wp ?? 0;
+      const totalKwp = (m.quantidade * wp) / 1000;
+      return `<tr>
+        <td class="num">${m.quantidade}</td>
+        <td><strong>${escaparHtml(m.snapshot.marca)}</strong> ${escaparHtml(m.snapshot.modelo)}${textoLimpo(m.snapshot.codigo) ? `<br><span class="sub">Cód. ${escaparHtml(textoLimpo(m.snapshot.codigo))}</span>` : ''}</td>
+        <td class="num">${escaparHtml(formatarNumeroFlexivel(wp))} Wp</td>
+        <td class="num"><strong>${escaparHtml(formatarNumero(totalKwp, 2))} kWp</strong></td>
+        <td>${escaparHtml(textoLimpo(m.snapshot.registro_inmetro) || 'Não informado')}</td>
+      </tr>`;
     })
-    .join('\n');
+    .join('');
+
+  const linhasInversores = inversores
+    .map((inv) => {
+      const kw = inv.snapshot.potencia_nominal_kw ?? 0;
+      const totalKw = inv.quantidade * kw;
+      const tipoInv = inv.snapshot.tipo_inversor
+        ? LABEL_TIPO_INVERSOR[inv.snapshot.tipo_inversor]
+        : 'String';
+      const fases = inv.snapshot.fases ? LABEL_TIPO_LIGACAO[inv.snapshot.fases] : 'Não informado';
+      return `<tr>
+        <td class="num">${inv.quantidade}</td>
+        <td><strong>${escaparHtml(inv.snapshot.marca)}</strong> ${escaparHtml(inv.snapshot.modelo)}${textoLimpo(inv.snapshot.codigo) ? `<br><span class="sub">Cód. ${escaparHtml(textoLimpo(inv.snapshot.codigo))}</span>` : ''}</td>
+        <td>${escaparHtml(tipoInv)} · ${escaparHtml(fases)}</td>
+        <td class="num">${escaparHtml(formatarNumeroFlexivel(kw))} kW</td>
+        <td class="num"><strong>${escaparHtml(formatarNumero(totalKw, 2))} kW</strong></td>
+        <td>${escaparHtml(textoLimpo(inv.snapshot.registro_inmetro) || 'Não informado')}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const linhasBaterias = baterias
+    .map((bat) => {
+      const kwh = bat.snapshot.capacidade_kwh ?? 0;
+      const kw = bat.snapshot.potencia_nominal_kw ?? 0;
+      const tec = textoLimpo(bat.snapshot.tecnologia) || 'LFP';
+      return `<tr>
+        <td class="num">${bat.quantidade}</td>
+        <td><strong>${escaparHtml(bat.snapshot.marca)}</strong> ${escaparHtml(bat.snapshot.modelo)}</td>
+        <td>${escaparHtml(tec)}${bat.snapshot.tensao_nominal_v ? ` · ${escaparHtml(formatarNumeroFlexivel(bat.snapshot.tensao_nominal_v))} V` : ''}</td>
+        <td class="num">${escaparHtml(formatarNumeroFlexivel(kwh))} kWh / ${escaparHtml(formatarNumeroFlexivel(kw))} kW</td>
+        <td class="num"><strong>${escaparHtml(formatarNumero(bat.quantidade * kwh, 2))} kWh</strong></td>
+        <td>${escaparHtml(textoLimpo(bat.snapshot.registro_inmetro) || 'Não informado')}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const blocoBeneficiarias =
+    projeto.beneficiarias && projeto.beneficiarias.length > 0
+      ? (() => {
+          const soma = projeto.beneficiarias.reduce(
+            (acc, b) => acc + (Number(b.percentual) || 0),
+            0,
+          );
+          const rows = projeto.beneficiarias
+            .map(
+              (b) => `<tr>
+                <td><strong>${escaparHtml(b.numero_uc)}</strong></td>
+                <td>${escaparHtml(b.titular)}<br><span class="sub">${escaparHtml(b.documento)}</span></td>
+                <td>${escaparHtml(b.distribuidora)}${b.endereco ? `<br><span class="sub">${escaparHtml(b.endereco)}</span>` : ''}</td>
+                <td class="num"><strong>${escaparHtml(formatarNumero(b.percentual, 2))}%</strong></td>
+              </tr>`,
+            )
+            .join('');
+          return `
+            <section class="bloco">
+              <div class="bloco-topo">
+                <h2>6. Distribuição de Créditos de Energia</h2>
+                <span class="selo">Total alocado: ${escaparHtml(formatarNumero(soma, 2))}%</span>
+              </div>
+              <table>
+                <thead>
+                  <tr><th>UC Beneficiária</th><th>Titular / Documento</th><th>Distribuidora / Endereço</th><th class="num">Rateio</th></tr>
+                </thead>
+                <tbody>${rows}</tbody>
+              </table>
+            </section>`;
+        })()
+      : '';
 
   return `<!doctype html>
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8" />
   <title>Memorial Descritivo - ${codigo} - ${cliente}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <style>
-    @page { size: A4; margin: 18mm 16mm; }
+    @page { size: A4; margin: 12mm 14mm; }
     * { box-sizing: border-box; }
     body {
-      font-family: "Plus Jakarta Sans", Arial, Helvetica, sans-serif;
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
       color: #15171C;
       background: #ffffff;
       margin: 0;
-      padding: 24px;
-      font-size: 11pt;
+      padding: 20px 24px;
+      font-size: 9.5pt;
       line-height: 1.45;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
     }
     .barra-acoes {
       display: flex;
       justify-content: flex-end;
       gap: 8px;
-      margin-bottom: 16px;
-      padding-bottom: 12px;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
       border-bottom: 1px solid #C9D0DE;
     }
     .btn {
       background: #0B1E6D;
       color: #ffffff;
       border: none;
-      border-radius: 10px;
-      padding: 10px 16px;
-      font-size: 13px;
+      border-radius: 12px;
+      padding: 9px 16px;
+      font-family: inherit;
+      font-size: 12.5px;
       font-weight: 600;
       cursor: pointer;
     }
-    .titulo {
-      font-size: 14pt;
+    .cabecalho {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      padding: 14px 16px;
+      border: 1px solid #C9D0DE;
+      border-radius: 16px;
+      background: #F1F4FA;
+      margin-bottom: 12px;
+    }
+    .marca {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 8.5pt;
       font-weight: 700;
       color: #0B1E6D;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
       margin-bottom: 4px;
     }
-    .secao {
-      font-size: 11.5pt;
+    .ponto-sol {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: #FFC400;
+    }
+    h1 {
+      margin: 0;
+      font-size: 13pt;
       font-weight: 700;
       color: #0B1E6D;
-      margin-top: 10px;
-      margin-bottom: 4px;
-      border-bottom: 1px solid #C9D0DE;
-      padding-bottom: 2px;
-      page-break-after: avoid;
+      line-height: 1.25;
     }
-    .subsecao {
-      font-size: 10.5pt;
+    .subtitulo {
+      margin-top: 3px;
+      font-size: 8.5pt;
+      color: #4A5162;
+    }
+    .meta-topo {
+      text-align: right;
+      flex-shrink: 0;
+    }
+    .selo {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1px solid #C9D0DE;
+      color: #0B1E6D;
+      font-size: 8pt;
       font-weight: 700;
+    }
+    .selo-sol {
+      background: #FFF3C4;
+      border-color: #FFC400;
       color: #15171C;
-      margin-top: 6px;
-      margin-bottom: 2px;
-      page-break-after: avoid;
     }
-    .linha {
-      margin: 1px 0;
+    .data-emissao {
+      margin-top: 4px;
+      font-size: 8pt;
+      color: #4A5162;
+    }
+    .bloco {
+      border: 1px solid #C9D0DE;
+      border-radius: 16px;
+      padding: 12px 14px;
+      margin-bottom: 10px;
+      background: #ffffff;
+      break-inside: avoid;
+    }
+    .bloco-nevoa {
+      background: #F1F4FA;
+    }
+    .bloco-topo {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid #C9D0DE;
+    }
+    h2 {
+      margin: 0;
+      font-size: 10pt;
+      font-weight: 700;
+      color: #0B1E6D;
+    }
+    h3 {
+      margin: 10px 0 5px;
+      font-size: 9pt;
+      font-weight: 700;
+      color: #0B1E6D;
+    }
+    .grade-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .grade-2 > .bloco {
+      margin-bottom: 0;
+    }
+    .grade-campos {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px 12px;
+    }
+    .campo-rotulo {
+      font-size: 7.5pt;
+      font-weight: 600;
+      color: #5B6376;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .campo-valor {
+      font-size: 9pt;
+      font-weight: 600;
+      color: #15171C;
       word-break: break-word;
     }
-    .espaco {
-      height: 6px;
+    .metricas {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .metrica {
+      border: 1px solid #C9D0DE;
+      border-radius: 12px;
+      padding: 8px 10px;
+      background: #F1F4FA;
+    }
+    .metrica-valor {
+      font-size: 12pt;
+      font-weight: 700;
+      color: #0B1E6D;
+      line-height: 1.2;
+    }
+    .metrica-legenda {
+      margin-top: 2px;
+      font-size: 7.5pt;
+      color: #4A5162;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 4px;
+      font-size: 8.5pt;
+    }
+    th, td {
+      border: 1px solid #C9D0DE;
+      padding: 6px 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #F1F4FA;
+      color: #0B1E6D;
+      font-weight: 700;
+      font-size: 7.8pt;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+    }
+    td.num, th.num {
+      text-align: right;
+      white-space: nowrap;
+    }
+    .sub {
+      font-size: 7.5pt;
+      color: #5B6376;
+    }
+    ul {
+      margin: 4px 0 0;
+      padding-left: 16px;
+    }
+    li {
+      margin: 3px 0;
+    }
+    .assinatura-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-top: 10px;
+    }
+    .assinatura-linha {
+      border-top: 1px solid #15171C;
+      padding-top: 4px;
+      margin-top: 22px;
+      font-size: 8.5pt;
+    }
+    .rodape {
+      margin-top: 12px;
+      padding-top: 8px;
+      border-top: 1px solid #C9D0DE;
+      text-align: center;
+      font-size: 7.5pt;
+      color: #5B6376;
     }
     @media print {
       body { padding: 0; }
       .barra-acoes { display: none; }
+      .bloco, .cabecalho { break-inside: avoid; }
     }
   </style>
 </head>
 <body>
-  <div class="barra-acoes">
+  ${
+    opcoes.ocultarBarraAcoes
+      ? ''
+      : `<div class="barra-acoes">
     <button class="btn" onclick="window.print()">Imprimir / Salvar PDF</button>
+  </div>`
+  }
+
+  <header class="cabecalho">
+    <div>
+      <div class="marca"><span class="ponto-sol"></span> EnergieWende Energia Solar</div>
+      <h1>Memorial Descritivo Técnico — ${escaparHtml(enquadramento)}</h1>
+      <div class="subtitulo">Eletrovan Ltda. · Videira/SC · Distribuidora: ${distribuidora}</div>
+    </div>
+    <div class="meta-topo">
+      <span class="selo">${codigo}</span>
+      <div class="data-emissao">Emissão: ${escaparHtml(dataEmissao)}</div>
+    </div>
+  </header>
+
+  <section class="bloco">
+    <div class="bloco-topo">
+      <h2>1. Objetivo</h2>
+      <span class="selo selo-sol">${ehHibrido ? 'Sistema Híbrido' : 'Sistema On-Grid'}</span>
+    </div>
+    <p style="margin: 0;">
+      Este memorial descritivo apresenta as características técnicas, o dimensionamento dos equipamentos e os requisitos de proteção para conexão de sistema de <strong>${escaparHtml(enquadramento.toLowerCase())}</strong> solar fotovoltaica ${ehHibrido ? 'híbrida com armazenamento em baterias' : 'conectada à rede (on-grid)'} à rede de distribuição da <strong>${distribuidora}</strong>.
+    </p>
+  </section>
+
+  <div class="grade-2">
+    <section class="bloco">
+      <div class="bloco-topo"><h2>2. Titular e Unidade Consumidora</h2></div>
+      <div class="grade-campos">
+        ${campo('Titular / Razão Social', textoLimpo(projeto.nome))}
+        ${campo(rotuloDoc, docFormatado)}
+        ${projeto.tipo_pessoa === 'fisica' && projeto.data_nascimento ? campo('Data de nascimento', formatarData(projeto.data_nascimento)) : ''}
+        ${textoLimpo(projeto.telefone) ? campo('Telefone', formatarTelefone(projeto.telefone)) : ''}
+        ${textoLimpo(projeto.email) ? campo('E-mail', textoLimpo(projeto.email)) : ''}
+        ${campo('Unidade Consumidora (UC)', textoLimpo(projeto.numero_uc))}
+        ${campo('Tipo de ligação', projeto.tipo_ligacao ? LABEL_TIPO_LIGACAO[projeto.tipo_ligacao] : 'Não informado')}
+        ${projeto.classificacao_uc ? campo('Classificação', LABEL_CLASSIFICACAO_UC[projeto.classificacao_uc]) : ''}
+        ${projeto.disjuntor_geral_a != null && projeto.disjuntor_geral_a > 0 ? campo('Disjuntor geral', `${projeto.disjuntor_geral_a} A`) : ''}
+      </div>
+    </section>
+
+    <section class="bloco">
+      <div class="bloco-topo"><h2>3. Localização e SIRGAS 2000</h2></div>
+      <div class="grade-campos">
+        <div class="campo" style="grid-column: span 2;">
+          <div class="campo-rotulo">Endereço da instalação</div>
+          <div class="campo-valor">${escaparHtml(formatarEnderecoCompleto(projeto) || 'Não informado')}</div>
+        </div>
+        ${campo('Tipo de instalação', descreverInstalacao(projeto))}
+        ${utm ? campo('Datum / Fuso UTM', `${utm.datum} · Fuso ${utm.fuso} (${utm.hemisferio})`) : ''}
+        ${projeto.latitude != null ? campo('Latitude (GD / GMS)', `${projeto.latitude} · ${converterGdParaGms(projeto.latitude, 'lat')}`) : ''}
+        ${projeto.longitude != null ? campo('Longitude (GD / GMS)', `${projeto.longitude} · ${converterGdParaGms(projeto.longitude, 'lng')}`) : ''}
+        ${utm ? campo('Coord X UTM (metros)', `${formatarMetrosUtm(utm.easting)} m`) : ''}
+        ${utm ? campo('Coord Y UTM (metros)', `${formatarMetrosUtm(utm.northing)} m`) : ''}
+      </div>
+      ${
+        projeto.tipo_instalacao === 'solo' &&
+        (projeto.situacao_ambiental || textoLimpo(projeto.observacoes_ambiental))
+          ? `<div style="margin-top:8px; padding-top:8px; border-top:1px solid #C9D0DE; font-size:8.5pt;">
+              <strong>Documentação ambiental (Solo):</strong> ${escaparHtml(projeto.situacao_ambiental ? LABEL_SITUACAO_AMBIENTAL[projeto.situacao_ambiental] : 'Não informada')}
+              ${textoLimpo(projeto.observacoes_ambiental) ? ` — ${escaparHtml(textoLimpo(projeto.observacoes_ambiental))}` : ''}
+            </div>`
+          : ''
+      }
+    </section>
   </div>
-  ${blocosHtml}
+
+  <section class="bloco">
+    <div class="bloco-topo">
+      <h2>4. Dimensionamento e Equipamentos</h2>
+      <span class="selo">${enquadramento === 'MINIGERAÇÃO DISTRIBUÍDA' ? 'Minigeração (> 75 kW)' : 'Microgeração (≤ 75 kW)'}</span>
+    </div>
+
+    <div class="metricas">
+      <div class="metrica">
+        <div class="metrica-valor">${escaparHtml(formatarNumero(potencias.potenciaModulosKwp, 2))} kWp</div>
+        <div class="metrica-legenda">Potência total dos módulos (CC)</div>
+      </div>
+      <div class="metrica">
+        <div class="metrica-valor">${escaparHtml(formatarNumero(potencias.potenciaInversoresKw, 2))} kW</div>
+        <div class="metrica-legenda">Potência nominal inversores (CA)</div>
+      </div>
+      <div class="metrica">
+        <div class="metrica-valor">${potencias.relacaoCcCa != null ? escaparHtml(formatarNumero(potencias.relacaoCcCa, 2)) : '—'}</div>
+        <div class="metrica-legenda">Relação CC / CA (FDI)</div>
+      </div>
+      <div class="metrica">
+        <div class="metrica-valor">${escaparHtml(formatarNumero(potenciaRef, 2))} kW</div>
+        <div class="metrica-legenda">Referência (menor CC/CA)</div>
+      </div>
+    </div>
+
+    ${
+      modulos.length > 0
+        ? `<h3>4.1 Módulos Fotovoltaicos</h3>
+           <table>
+             <thead><tr><th class="num">Qtd</th><th>Marca / Modelo</th><th class="num">Unit.</th><th class="num">Subtotal</th><th>INMETRO</th></tr></thead>
+             <tbody>${linhasModulos}</tbody>
+           </table>`
+        : ''
+    }
+
+    ${
+      inversores.length > 0
+        ? `<h3>4.2 Inversores</h3>
+           <table>
+             <thead><tr><th class="num">Qtd</th><th>Marca / Modelo</th><th>Tipo / Fases</th><th class="num">Unit.</th><th class="num">Subtotal</th><th>INMETRO</th></tr></thead>
+             <tbody>${linhasInversores}</tbody>
+           </table>`
+        : ''
+    }
+
+    ${
+      baterias.length > 0
+        ? `<h3>4.3 Sistema de Armazenamento (Baterias — ${escaparHtml(formatarNumero(potencias.capacidadeBateriasKwh, 2))} kWh)</h3>
+           <table>
+             <thead><tr><th class="num">Qtd</th><th>Marca / Modelo</th><th>Tecnologia</th><th class="num">Unit.</th><th class="num">Subtotal</th><th>INMETRO</th></tr></thead>
+             <tbody>${linhasBaterias}</tbody>
+           </table>`
+        : ''
+    }
+  </section>
+
+  <section class="bloco">
+    <div class="bloco-topo"><h2>5. Proteções, Aterramento e Normas Aplicáveis</h2></div>
+    <ul>
+      <li><strong>Proteção CC:</strong> seccionamento e DPS CC adequados à tensão das strings fotovoltaicas, conforme ABNT NBR 16690.</li>
+      <li><strong>Proteção CA:</strong> disjuntor termomagnético de interconexão dimensionado à corrente nominal dos inversores e DPS CA, conforme ABNT NBR 5410.</li>
+      <li><strong>Anti-ilhamento:</strong> proteção integrada aos inversores certificados pelo INMETRO (ABNT NBR IEC 62116), com desconexão automática em ausência de rede ou desvios de tensão/frequência.</li>
+      <li><strong>Aterramento e sinalização:</strong> equipotencialização das estruturas e carcaças ao aterramento da UC e placa de advertência junto ao padrão de entrada e medidor bidirecional.</li>
+      <li><strong>Normas:</strong> Lei nº 14.300/2022, REN ANEEL nº 1.000/2021, PRODIST Módulo 3, NT Celesc (I-313.0014), ABNT NBR 16690, NBR 5410 e NBR 16274.</li>
+    </ul>
+  </section>
+
+  ${blocoBeneficiarias}
+
+  ${
+    textoLimpo(projeto.observacoes)
+      ? `<section class="bloco bloco-nevoa">
+           <div class="bloco-topo"><h2>${projeto.beneficiarias && projeto.beneficiarias.length > 0 ? '7' : '6'}. Observações do Projeto</h2></div>
+           <p style="margin:0;">${escaparHtml(textoLimpo(projeto.observacoes))}</p>
+         </section>`
+      : ''
+  }
+
+  <section class="bloco">
+    <div class="bloco-topo"><h2>Responsabilidade Técnica</h2></div>
+    <div style="font-size:8.5pt; color:#4A5162;">${cidadeUf}, ${escaparHtml(dataEmissao)}.</div>
+    <div class="assinatura-grid">
+      <div class="assinatura-linha">
+        <strong>${respTec}</strong><br />
+        Responsável Técnico · CREA / CFT: _________________
+      </div>
+      <div class="assinatura-linha">
+        <strong>ART / TRT nº:</strong> ${projeto.protocolo_celesc ? escaparHtml(`Ref. Protocolo Celesc ${projeto.protocolo_celesc}`) : '_______________________'}<br />
+        Assinatura do Responsável Técnico
+      </div>
+    </div>
+  </section>
+
+  <footer class="rodape">
+    Dados pessoais de uso exclusivo para homologação. EnergieWende — Eletrovan Ltda. · Videira/SC · (49) 3566-2831<br />
+    Homologa EnergieWende · Desenvolvido por ApexCode (www.apexcode.dev.br)
+  </footer>
 </body>
 </html>`;
 }

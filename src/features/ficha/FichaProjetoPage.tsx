@@ -261,6 +261,16 @@ export function FichaProjetoPage() {
     });
   }, [detalhe, responsavelMemorial, sessao?.perfil.nome, sessao?.perfil.papel]);
 
+  const memorialHtml = useMemo(() => {
+    if (!detalhe) return '';
+    return gerarMemorialDescritivoHtml(detalhe.projeto, detalhe.itens, {
+      ocultarBarraAcoes: true,
+      responsavelTecnico:
+        responsavelMemorial.trim() ||
+        (sessao?.perfil.papel === 'engenheiro' ? sessao.perfil.nome : undefined),
+    });
+  }, [detalhe, responsavelMemorial, sessao?.perfil.nome, sessao?.perfil.papel]);
+
   async function handleCopiarMemorial() {
     if (!memorialTexto) return;
     try {
@@ -1407,9 +1417,11 @@ export function FichaProjetoPage() {
             </div>
           </div>
 
-          <pre className="max-h-[55vh] overflow-auto rounded-[12px] border border-linha bg-nevoa p-4 font-sans text-xs leading-relaxed whitespace-pre-wrap text-texto">
-            {memorialTexto}
-          </pre>
+          <iframe
+            title="Pré-visualização do Memorial Descritivo"
+            srcDoc={memorialHtml}
+            className="h-[58vh] w-full rounded-[12px] border border-linha bg-white"
+          />
         </div>
       </Modal>
     </LayoutEngenheiro>
