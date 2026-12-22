@@ -329,6 +329,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const projetoId = String(body.projetoId ?? '');
         const categoria = String(body.categoria ?? '');
         const nomeOriginal = String(body.nomeOriginal ?? 'anexo');
+        const pendenciaId =
+          typeof body.pendenciaId === 'string' && UUID_REGEX.test(body.pendenciaId)
+            ? body.pendenciaId
+            : null;
 
         if (!path || !UUID_REGEX.test(projetoId) || !categoria) {
           return res.status(400).json({ error: 'Dados incompletos para finalizar anexo.' });
@@ -345,10 +349,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         const insertRes = await pool.query(
           `insert into public.projeto_anexos (
-            projeto_id, categoria, nome_original, path, tamanho_bytes, mime_type, enviado_por_papel
-          ) values ($1, $2, $3, $4, $5, $6, $7)
+            projeto_id, categoria, nome_original, path, tamanho_bytes, mime_type, enviado_por_papel, pendencia_id
+          ) values ($1, $2, $3, $4, $5, $6, $7, $8)
           returning *`,
-          [projetoId, categoria, nomeOriginal, path, arq.tamanho_bytes, arq.mime_type, sessao.papel],
+          [
+            projetoId,
+            categoria,
+            nomeOriginal,
+            path,
+            arq.tamanho_bytes,
+            arq.mime_type,
+            sessao.papel,
+            pendenciaId,
+          ],
         );
 
         return res.status(201).json(insertRes.rows[0]);
@@ -402,6 +415,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         const nomeOriginal = String(body.nomeOriginal ?? 'anexo');
         const mimeInformado = String(body.mimeType ?? '');
         const conteudoBase64 = String(body.conteudoBase64 ?? '');
+        const pendenciaId =
+          typeof body.pendenciaId === 'string' && UUID_REGEX.test(body.pendenciaId)
+            ? body.pendenciaId
+            : null;
 
         if (!UUID_REGEX.test(projetoId) || !categoria || !conteudoBase64) {
           return res.status(400).json({ error: 'Dados do anexo incompletos ou inválidos.' });
@@ -446,10 +463,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
           const insertRes = await client.query(
             `insert into public.projeto_anexos (
-              projeto_id, categoria, nome_original, path, tamanho_bytes, mime_type, enviado_por_papel
-            ) values ($1, $2, $3, $4, $5, $6, $7)
+              projeto_id, categoria, nome_original, path, tamanho_bytes, mime_type, enviado_por_papel, pendencia_id
+            ) values ($1, $2, $3, $4, $5, $6, $7, $8)
             returning *`,
-            [projetoId, categoria, nomeOriginal, path, buffer.length, mimeFinal, sessao.papel],
+            [
+              projetoId,
+              categoria,
+              nomeOriginal,
+              path,
+              buffer.length,
+              mimeFinal,
+              sessao.papel,
+              pendenciaId,
+            ],
           );
           await client.query('commit');
           return res.status(201).json(insertRes.rows[0]);

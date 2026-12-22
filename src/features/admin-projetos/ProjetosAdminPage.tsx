@@ -677,6 +677,12 @@ export function ProjetosAdminPage() {
                           }
                         />
                       )}
+                      {(projeto.pendencias_em_andamento ?? 0) > 0 && (
+                        <SeloDestaque
+                          texto={`${projeto.pendencias_em_andamento} pendência${projeto.pendencias_em_andamento === 1 ? '' : 's'}`}
+                          variante="novo"
+                        />
+                      )}
                       {atualizadoEng && (
                         <SeloDestaque texto="Atualizado pelo engenheiro" variante="atualizado" />
                       )}

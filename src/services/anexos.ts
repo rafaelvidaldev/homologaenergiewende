@@ -154,6 +154,7 @@ export async function uploadAnexoProjeto(
   projetoId: string,
   categoria: CategoriaAnexo,
   file: File,
+  pendenciaId?: string | null,
 ): Promise<ProjetoAnexo> {
   validarArquivoUpload(file, false);
 
@@ -168,6 +169,7 @@ export async function uploadAnexoProjeto(
         nomeOriginal: file.name,
         mimeType: file.type || '',
         conteudoBase64,
+        ...(pendenciaId ? { pendenciaId } : {}),
       }),
     });
   }
@@ -195,6 +197,7 @@ export async function uploadAnexoProjeto(
       projetoId,
       categoria,
       nomeOriginal: file.name,
+      ...(pendenciaId ? { pendenciaId } : {}),
     }),
   });
 }

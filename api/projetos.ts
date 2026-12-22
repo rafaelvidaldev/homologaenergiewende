@@ -192,42 +192,69 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           return res.status(404).json({ error: 'Projeto não encontrado.' });
         }
 
-        const [itensRes, anexosRes, histRes, revRes, acessosRes, etapaAtualRes] = await Promise.all([
-          pool.query(
-            'select id, projeto_id, equipamento_id, quantidade, snapshot, created_at from public.projeto_itens where projeto_id = $1 order by created_at asc',
-            [id],
-          ),
-          pool.query(
-            'select id, projeto_id, categoria, nome_original, path, tamanho_bytes, mime_type, enviado_por_papel, created_at from public.projeto_anexos where projeto_id = $1 order by created_at desc',
-            [id],
-          ),
-          pool.query(
-            'select id, projeto_id, status_anterior, status_novo, comentario, autor_papel, autor_nome, created_at from public.projeto_historico where projeto_id = $1 order by created_at desc',
-            [id],
-          ),
-          pool.query(
-            'select id, projeto_id, versao, autor_nome, autor_papel, campos_alterados, resumo, visto_engenheiro, created_at from public.projeto_revisoes where projeto_id = $1 order by versao desc',
-            [id],
-          ),
-          sessao.papel === 'admin'
-            ? pool.query(
-                `select id, projeto_id, anexo_id, path, acao, usuario_id, usuario_nome, papel, created_at
-                 from public.acessos_anexos
-                 where projeto_id = $1
-                 order by created_at desc
-                 limit 100`,
-                [id],
-              )
-            : Promise.resolve({ rows: [] }),
-          pool.query(
-            `select id, status, responsavel, inicio_em, prazo_em, tipo_contagem, motivo_ajuste
-             from public.projeto_etapas_prazo
-             where projeto_id = $1 and concluido_em is null and pausado_em is null
-             order by created_at desc
-             limit 1`,
-            [id],
-          ),
-        ]);
+        const [itensRes, anexosRes, histRes, revRes, acessosRes, etapaAtualRes, pendenciasRes, respostasPendRes] =
+          await Promise.all([
+            pool.query(
+              'select id, projeto_id, equipamento_id, quantidade, snapshot, created_at from public.projeto_itens where projeto_id = $1 order by created_at asc',
+              [id],
+            ),
+            pool.query(
+              'select id, projeto_id, categoria, nome_original, path, tamanho_bytes, mime_type, enviado_por_papel, pendencia_id, created_at from public.projeto_anexos where projeto_id = $1 order by created_at desc',
+              [id],
+            ),
+            pool.query(
+              'select id, projeto_id, status_anterior, status_novo, comentario, autor_papel, autor_nome, created_at from public.projeto_historico where projeto_id = $1 order by created_at desc',
+              [id],
+            ),
+            pool.query(
+              'select id, projeto_id, versao, autor_nome, autor_papel, campos_alterados, resumo, visto_engenheiro, created_at from public.projeto_revisoes where projeto_id = $1 order by versao desc',
+              [id],
+            ),
+            sessao.papel === 'admin'
+              ? pool.query(
+                  `select id, projeto_id, anexo_id, path, acao, usuario_id, usuario_nome, papel, created_at
+                   from public.acessos_anexos
+                   where projeto_id = $1
+                   order by created_at desc
+                   limit 100`,
+                  [id],
+                )
+              : Promise.resolve({ rows: [] }),
+            pool.query(
+              `select id, status, responsavel, inicio_em, prazo_em, tipo_contagem, motivo_ajuste
+               from public.projeto_etapas_prazo
+               where projeto_id = $1 and concluido_em is null and pausado_em is null
+               order by created_at desc
+               limit 1`,
+              [id],
+            ),
+            pool.query(
+              `select id, projeto_id, titulo, descricao, tipo, responsavel, prazo_em::text as prazo_em, autor_id, autor_nome, autor_papel, situacao, motivo_cancelamento, created_at, updated_at
+               from public.projeto_pendencias
+               where projeto_id = $1
+               order by created_at desc`,
+              [id],
+            ),
+            pool.query(
+              `select r.id, r.pendencia_id, r.texto, r.autor_id, r.autor_nome, r.autor_papel, r.created_at
+               from public.projeto_pendencia_respostas r
+               join public.projeto_pendencias pp on pp.id = r.pendencia_id
+               where pp.projeto_id = $1
+               order by r.created_at asc`,
+              [id],
+            ),
+          ]);
+
+        const respostasPorPendencia = new Map<string, unknown[]>();
+        for (const r of respostasPendRes.rows as { pendencia_id: string }[]) {
+          const arr = respostasPorPendencia.get(r.pendencia_id) ?? [];
+          arr.push(r);
+          respostasPorPendencia.set(r.pendencia_id, arr);
+        }
+        const pendenciasCompletas = (pendenciasRes.rows as { id: string }[]).map((p) => ({
+          ...p,
+          respostas: respostasPorPendencia.get(p.id) ?? [],
+        }));
 
         const etapaAtual = etapaAtualRes.rows[0] ?? null;
         const histInicio = histRes.rows.find((h) => h.status_novo === projeto.status)?.created_at ?? null;
@@ -248,6 +275,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           anexos: anexosRes.rows,
           historico: histRes.rows,
           revisoes: revRes.rows,
+          pendencias: pendenciasCompletas,
           ...(sessao.papel === 'admin' ? { acessosAnexos: acessosRes.rows } : {}),
         });
       }
@@ -292,6 +320,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
            et.prazo_em as etapa_prazo_em,
            et.responsavel as etapa_responsavel,
            coalesce(et.tipo_contagem, 'uteis') as etapa_tipo_contagem,
+           coalesce((
+             select count(*)::int
+             from public.projeto_pendencias pp
+             where pp.projeto_id = p.id and pp.situacao in ('aberta', 'respondida')
+           ), 0) as pendencias_em_andamento,
            coalesce(
              round(
                sum(

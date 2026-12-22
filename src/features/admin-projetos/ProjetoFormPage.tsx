@@ -104,6 +104,7 @@ import { AbasDeslizantes, BotaoSegurarConfirmar } from '@/components/ui/MicroInt
 import { Modal } from '@/components/ui/Modal';
 import { SeloDestaque, SeloStatus } from '@/components/ui/Selo';
 import { EquipamentoForm } from '@/features/admin-equipamentos/EquipamentoForm';
+import { SecaoPendencias } from '@/features/pendencias/SecaoPendencias';
 import { ComboboxEquipamento } from './ComboboxEquipamento';
 import { MapaLocalizacao } from './MapaLocalizacao';
 import { SecaoCreditosEnergia } from './SecaoCreditosEnergia';
@@ -2335,7 +2336,13 @@ export function ProjetoFormPage() {
 
         {/* Status, histórico e ações extras (apenas na edição) */}
         {ehEdicaoServidor && detalhe && (
-          <Bloco titulo="Status e histórico da homologação" fundo="nevoa">
+          <>
+            <SecaoPendencias
+              projeto={detalhe.projeto}
+              pendencias={detalhe.pendencias ?? []}
+              anexos={detalhe.anexos}
+            />
+            <Bloco titulo="Status e histórico da homologação" fundo="nevoa">
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
               <div className="space-y-3">
                 {detalhe.projeto.status === 'rascunho' ? (
@@ -2567,6 +2574,7 @@ export function ProjetoFormPage() {
               </div>
             </div>
           </Bloco>
+          </>
         )}
       </div>
 

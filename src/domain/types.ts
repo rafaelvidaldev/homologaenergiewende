@@ -143,7 +143,46 @@ export interface ProjetoAnexo {
   tamanho_bytes: number;
   mime_type: string;
   enviado_por_papel: Papel;
+  pendencia_id?: string | null;
   created_at: string;
+}
+
+export type TipoPendencia =
+  | 'documento'
+  | 'dado_incorreto'
+  | 'equipamento'
+  | 'obra'
+  | 'celesc'
+  | 'outro';
+
+export type SituacaoPendencia = 'aberta' | 'respondida' | 'resolvida' | 'cancelada';
+
+export interface PendenciaResposta {
+  id: string;
+  pendencia_id: string;
+  texto: string;
+  autor_id: string;
+  autor_nome: string;
+  autor_papel: Papel;
+  created_at: string;
+}
+
+export interface ProjetoPendencia {
+  id: string;
+  projeto_id: string;
+  titulo: string;
+  descricao: string;
+  tipo: TipoPendencia;
+  responsavel: string;
+  prazo_em: string | null;
+  autor_id: string;
+  autor_nome: string;
+  autor_papel: Papel;
+  situacao: SituacaoPendencia;
+  motivo_cancelamento: string | null;
+  created_at: string;
+  updated_at: string;
+  respostas?: PendenciaResposta[];
 }
 
 export interface ProjetoHistorico {
@@ -250,4 +289,7 @@ export interface Projeto {
   etapa_prazo_em?: string | null;
   etapa_responsavel?: string | null;
   etapa_tipo_contagem?: 'uteis' | 'corridos' | null;
+  // Pendências (Etapa 3)
+  status_antes_pendencia?: StatusHomologacao | null;
+  pendencias_em_andamento?: number;
 }

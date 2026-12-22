@@ -11,6 +11,7 @@ import type {
   ProjetoAnexo,
   ProjetoHistorico,
   ProjetoItem,
+  ProjetoPendencia,
   ProjetoRevisao,
   SituacaoAmbiental,
   StatusHomologacao,
@@ -35,6 +36,7 @@ export interface ProjetoDetalheCompleto {
   anexos: ProjetoAnexo[];
   historico: ProjetoHistorico[];
   revisoes?: ProjetoRevisao[];
+  pendencias?: ProjetoPendencia[];
   acessosAnexos?: AcessoAnexoRegistro[];
 }
 

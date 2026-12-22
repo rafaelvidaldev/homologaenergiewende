@@ -86,6 +86,7 @@ import {
   CAMPOS_UC,
 } from './fichaConfig';
 import { MiniMapaSatelite } from './MiniMapaSatelite';
+import { SecaoPendencias } from '@/features/pendencias/SecaoPendencias';
 
 const STATUS_ENGENHARIA: Exclude<StatusHomologacao, 'rascunho'>[] = [
   'enviado',
@@ -341,7 +342,7 @@ export function FichaProjetoPage() {
     );
   }
 
-  const { projeto, itens, anexos, historico, revisoes = [] } = detalhe;
+  const { projeto, itens, anexos, historico, revisoes = [], pendencias = [] } = detalhe;
   const revisoesNaoVistas = revisoes.filter((r) => !r.visto_engenheiro);
   const anexosAdmin = anexos.filter((a) => a.enviado_por_papel === 'admin');
   const anexosEngenharia = anexos.filter((a) => a.enviado_por_papel === 'engenheiro');
@@ -684,6 +685,8 @@ export function FichaProjetoPage() {
 
         {/* Grade bento 2 colunas no desktop, 1 no celular */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <SecaoPendencias projeto={projeto} pendencias={pendencias} anexos={anexos} />
+
           {/* 1. Cliente */}
           <Bloco
             titulo="1. Cliente"

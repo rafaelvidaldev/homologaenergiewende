@@ -221,6 +221,12 @@ export function PainelEngenheiroPage() {
                           {projeto.codigo}
                         </span>
                         {ehNovo && <SeloDestaque texto="Novo" variante="novo" />}
+                        {(projeto.pendencias_em_andamento ?? 0) > 0 && (
+                          <SeloDestaque
+                            texto={`${projeto.pendencias_em_andamento} pendência${projeto.pendencias_em_andamento === 1 ? '' : 's'}`}
+                            variante="novo"
+                          />
+                        )}
                         {projeto.editado_apos_envio && (
                           <SeloDestaque
                             texto={`Editado após o envio (v${projeto.versao ?? 1})`}
