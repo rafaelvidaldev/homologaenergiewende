@@ -88,10 +88,10 @@ const ICONE_PINO = L.divIcon({
 function criarIconeVertice(selecionado: boolean) {
   const bg = selecionado ? '#FFC400' : '#ffffff';
   const border = '#0B1E6D';
-  const size = selecionado ? 16 : 14;
+  const size = selecionado ? 20 : 18;
   return L.divIcon({
     className: 'ew-map-vertex',
-    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${bg};border:3px solid ${border};box-shadow:0 1px 5px rgba(0,0,0,0.4);cursor:grab;"></div>`,
+    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${bg};border:3px solid ${border};box-shadow:0 2px 6px rgba(0,0,0,0.45);cursor:grab;"></div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });
@@ -99,9 +99,9 @@ function criarIconeVertice(selecionado: boolean) {
 
 const ICONE_MEIO_ARESTA = L.divIcon({
   className: 'ew-map-midpoint',
-  html: `<div style="width:12px;height:12px;border-radius:9999px;background:rgba(255,255,255,0.9);border:2px dashed #0B1E6D;box-shadow:0 1px 3px rgba(0,0,0,0.25);cursor:pointer;"></div>`,
-  iconSize: [12, 12],
-  iconAnchor: [6, 6],
+  html: `<div style="width:20px;height:20px;border-radius:9999px;background:rgba(255,255,255,0.95);color:#0B1E6D;border:2px solid #0B1E6D;box-shadow:0 1px 4px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;line-height:1;cursor:grab;">+</div>`,
+  iconSize: [20, 20],
+  iconAnchor: [10, 10],
 });
 
 const ICONE_MOVER_CENTRO = L.divIcon({
@@ -135,6 +135,7 @@ function ControladorMapa({
   longitude,
   modo,
   telaCheia,
+  centralizarTrigger,
   onZoomChange,
   onMouseMoveMapa,
   onClickMapa,
@@ -143,6 +144,7 @@ function ControladorMapa({
   longitude: number | null;
   modo: ModoMapa;
   telaCheia: boolean;
+  centralizarTrigger: number;
   onZoomChange: (zoom: number) => void;
   onMouseMoveMapa: (latlng: [number, number]) => void;
   onClickMapa: (latlng: [number, number]) => void;
@@ -159,13 +161,18 @@ function ControladorMapa({
   useEffect(() => {
     const container = map.getContainer();
     container.style.cursor = modo === 'marcador' ? '' : 'crosshair';
+    if (modo === 'marcador') {
+      map.doubleClickZoom.enable();
+    } else {
+      map.doubleClickZoom.disable();
+    }
   }, [modo, map]);
 
   useEffect(() => {
-    if (latitude != null && longitude != null && modo === 'marcador') {
+    if (centralizarTrigger > 0 && latitude != null && longitude != null) {
       map.setView([latitude, longitude], Math.max(map.getZoom(), 18), { animate: true });
     }
-  }, [latitude, longitude, modo, map]);
+  }, [centralizarTrigger, latitude, longitude, map]);
 
   useMapEvents({
     click(e) {
@@ -242,6 +249,7 @@ export function MapaLocalizacao({
   const [previewCoordsEdicao, setPreviewCoordsEdicao] = useState<[number, number][] | null>(null);
   const [snapAtivo, setSnapAtivo] = useState(true);
   const [telaCheia, setTelaCheia] = useState(false);
+  const [centralizarTrigger, setCentralizarTrigger] = useState(0);
   const [zoomAtual, setZoomAtual] = useState(latitude != null ? 18 : 14);
   const [historicoUndo, setHistoricoUndo] = useState<DemarcacaoMapa[][]>([]);
   const [historicoRedo, setHistoricoRedo] = useState<DemarcacaoMapa[][]>([]);
@@ -445,6 +453,7 @@ export function MapaLocalizacao({
         latitude: Number(coordsDiretas.latitude.toFixed(6)),
         longitude: Number(coordsDiretas.longitude.toFixed(6)),
       });
+      setCentralizarTrigger((c) => c + 1);
       setEntradaColar('');
       toast.success('Pino posicionado pelas coordenadas.');
       return;
@@ -461,6 +470,7 @@ export function MapaLocalizacao({
         latitude: Number(coords.latitude.toFixed(6)),
         longitude: Number(coords.longitude.toFixed(6)),
       });
+      setCentralizarTrigger((c) => c + 1);
       toast.success('Mapa centralizado. Arraste o pino para ajuste fino sobre o telhado.');
     } catch {
       toast.error('Não foi possível consultar o endereço agora.');
@@ -507,7 +517,7 @@ export function MapaLocalizacao({
       };
       aplicarDemarcacoesComHistorico([...demarcacoes, nova]);
       setSelecionadaId(nova.id);
-      setModo('marcador');
+      toast.success('Ponto adicionado ao mapa. Clique novamente para adicionar outro ou em Selecionar / Pino para encerrar.');
       toast.success('Ponto adicionado ao mapa.');
       return;
     }
@@ -1123,7 +1133,7 @@ export function MapaLocalizacao({
             center={posicao ?? CENTRO_PADRAO}
             zoom={posicao ? 18 : 14}
             maxZoom={22}
-            scrollWheelZoom={telaCheia}
+            scrollWheelZoom
             className={telaCheia ? 'h-full w-full' : 'h-[420px] w-full sm:h-[520px]'}
           >
             <LayersControl position="topright">
@@ -1174,6 +1184,7 @@ export function MapaLocalizacao({
               longitude={longitude}
               modo={modo}
               telaCheia={telaCheia}
+              centralizarTrigger={centralizarTrigger}
               onZoomChange={setZoomAtual}
               onMouseMoveMapa={setCursorMapa}
               onClickMapa={handleClickMapa}
@@ -1214,6 +1225,7 @@ export function MapaLocalizacao({
                   <Polygon
                     key={dem.id}
                     positions={arranjo.contorno}
+                    interactive={modo === 'marcador'}
                     pathOptions={{
                       color: selecionadaAtual ? '#FFC400' : '#0B1E6D',
                       fillColor: '#0B1E6D',
@@ -1235,6 +1247,7 @@ export function MapaLocalizacao({
                       <Polygon
                         key={`${dem.id}-p-${idx}`}
                         positions={placa}
+                        interactive={modo === 'marcador'}
                         pathOptions={{
                           color: selecionadaAtual ? '#FFC400' : '#93C5FD',
                           fillColor: '#0B1E6D',
@@ -1263,6 +1276,7 @@ export function MapaLocalizacao({
                   <Polygon
                     key={dem.id}
                     positions={coordsRender}
+                    interactive={modo === 'marcador'}
                     pathOptions={{
                       color: stroke,
                       fillColor: fill,
@@ -1301,6 +1315,7 @@ export function MapaLocalizacao({
                   <Polyline
                     key={dem.id}
                     positions={coordsRender}
+                    interactive={modo === 'marcador'}
                     pathOptions={{ color: stroke, weight: selecionadaAtual ? 4 : 3 }}
                     eventHandlers={{
                       click() {
@@ -1322,6 +1337,7 @@ export function MapaLocalizacao({
                     key={dem.id}
                     center={coordsRender[0]}
                     radius={7}
+                    interactive={modo === 'marcador'}
                     pathOptions={{ color: stroke, fillColor: fill, fillOpacity: 0.9, weight: 2 }}
                     eventHandlers={{
                       click() {
@@ -1412,6 +1428,7 @@ export function MapaLocalizacao({
                       key={`${selecionada.id}-mid-${idx}`}
                       position={lado.meio}
                       icon={ICONE_MEIO_ARESTA}
+                      draggable
                       eventHandlers={{
                         click(e) {
                           L.DomEvent.stopPropagation(e);
@@ -1443,17 +1460,59 @@ export function MapaLocalizacao({
                           );
                           setVerticeSelecionadoIdx(idx + 1);
                         },
+                        drag(e) {
+                          const pos = (e.target as L.Marker).getLatLng();
+                          setPreviewCoordsEdicao(
+                            inserirVerticeEmAresta(selecionada.coordenadas, idx, [
+                              Number(pos.lat.toFixed(6)),
+                              Number(pos.lng.toFixed(6)),
+                            ]),
+                          );
+                        },
+                        dragend(e) {
+                          const pos = (e.target as L.Marker).getLatLng();
+                          const pontoFinal = resolverPontoComSnap(
+                            [Number(pos.lat.toFixed(6)), Number(pos.lng.toFixed(6))],
+                            selecionada.id,
+                          );
+                          const novasCoords = inserirVerticeEmAresta(
+                            selecionada.coordenadas,
+                            idx,
+                            pontoFinal,
+                          );
+                          setPreviewCoordsEdicao(null);
+                          aplicarDemarcacoesComHistorico(
+                            demarcacoes.map((d) =>
+                              d.id === selecionada.id
+                                ? {
+                                    ...d,
+                                    coordenadas: novasCoords,
+                                    areaM2:
+                                      d.tipo === 'poligono'
+                                        ? calcularAreaMetrosQuadrados(novasCoords)
+                                        : undefined,
+                                    distanciaM:
+                                      d.tipo === 'linha'
+                                        ? calcularDistanciaMetros(novasCoords)
+                                        : undefined,
+                                  }
+                                : d,
+                            ),
+                          );
+                          setVerticeSelecionadoIdx(idx + 1);
+                        },
                       }}
                     />
                   ))}
                 </>
               )}
 
-            {/* Prévia fantasma do arranjo de placas seguindo o cursor */}
+            {/* Prévia fantasma do arranjo de placas seguindo o cursor (não intercepta cliques) */}
             {placasPreview && (
               <>
                 <Polygon
                   positions={placasPreview.contorno}
+                  interactive={false}
                   pathOptions={{
                     color: '#FFC400',
                     fillColor: '#0B1E6D',
@@ -1466,6 +1525,7 @@ export function MapaLocalizacao({
                   <Polygon
                     key={`ghost-pl-${idx}`}
                     positions={pl}
+                    interactive={false}
                     pathOptions={{
                       color: '#93C5FD',
                       fillColor: '#0B1E6D',
@@ -1477,13 +1537,14 @@ export function MapaLocalizacao({
               </>
             )}
 
-            {/* Prévia ao vivo ("rubber-band") do desenho em andamento */}
+            {/* Prévia ao vivo ("rubber-band") do desenho em andamento (não intercepta cliques) */}
             {verticesComCursor.length > 0 && modo !== 'marcador' && modo !== 'placas' && (
               <>
                 {(ehPoligonoDesenho || modo === 'retangulo_modulos') &&
                 verticesComCursor.length >= 3 ? (
                   <Polygon
                     positions={verticesComCursor}
+                    interactive={false}
                     pathOptions={{
                       color: '#0B1E6D',
                       fillColor: '#FFC400',
@@ -1494,6 +1555,7 @@ export function MapaLocalizacao({
                 ) : (
                   <Polyline
                     positions={verticesComCursor}
+                    interactive={false}
                     pathOptions={{ color: '#0B1E6D', weight: 2.5, dashArray: '6 4' }}
                   />
                 )}
@@ -1502,6 +1564,7 @@ export function MapaLocalizacao({
                     key={`preview-lado-${idx}`}
                     center={lado.meio}
                     radius={1}
+                    interactive={false}
                     pathOptions={{ opacity: 0, fillOpacity: 0 }}
                   >
                     <Tooltip permanent direction="center">
@@ -1514,6 +1577,7 @@ export function MapaLocalizacao({
                     key={`${v[0]}-${v[1]}-${idx}`}
                     center={v}
                     radius={5}
+                    interactive={false}
                     pathOptions={{ color: '#0B1E6D', fillColor: '#FFC400', fillOpacity: 1 }}
                   />
                 ))}
