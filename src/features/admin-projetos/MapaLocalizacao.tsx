@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
 import {
   Check,
   Compass,
@@ -8,6 +8,7 @@ import {
   Crosshair,
   ExternalLink,
   Grid2x2,
+  Layers,
   LocateFixed,
   Magnet,
   MapPin,
@@ -51,12 +52,20 @@ import {
   formatarMetrosUtm,
   formatarUtmCompleto,
 } from '@/domain/utm';
+import {
+  CAMADAS_BASE,
+  construirGeoJsonDemarcacoes,
+  criarEstiloMapLibre,
+  fecharAnelLngLat,
+  toLngLat,
+  ZOOM_NATIVO_IMAGEM,
+  type CamadaBaseId,
+} from '@/lib/mapaBase';
 import { geocodificarEnderecoNominatim } from '@/services/projetos';
 import { Botao } from '@/components/ui/Botao';
 
 // Centro padrão: Videira / SC
 const CENTRO_PADRAO: [number, number] = [-27.0086, -51.1518];
-const ZOOM_NATIVO_IMAGEM = 18;
 const PALETA_CORES_AREA = ['#0B1E6D', '#FFC400', '#15803D', '#7C3AED', '#EA580C', '#0284C7'];
 
 const PRESETS_PLACA: { label: string; larguraM: number; alturaM: number }[] = [
@@ -65,40 +74,44 @@ const PRESETS_PLACA: { label: string; larguraM: number; alturaM: number }[] = [
   { label: '700 Wp (1,30 × 2,38 m)', larguraM: 1.3, alturaM: 2.38 },
 ];
 
-const ICONE_PINO = L.divIcon({
-  className: 'ew-map-pin',
-  html: `<div style="width:22px;height:22px;border-radius:9999px;background:#0B1E6D;border:3px solid #FFC400;box-shadow:0 2px 8px rgba(0,0,0,0.45);cursor:grab;"></div>`,
-  iconSize: [22, 22],
-  iconAnchor: [11, 11],
-});
+function criarElPino(): HTMLElement {
+  const el = document.createElement('div');
+  el.style.cssText =
+    'width:22px;height:22px;border-radius:9999px;background:#0B1E6D;border:3px solid #FFC400;box-shadow:0 2px 8px rgba(0,0,0,0.45);cursor:grab;';
+  return el;
+}
 
-const ICONE_VERTICE = L.divIcon({
-  className: 'ew-map-vertex',
-  html: `<div style="width:18px;height:18px;border-radius:9999px;background:#ffffff;border:3px solid #0B1E6D;box-shadow:0 2px 6px rgba(0,0,0,0.45);cursor:grab;"></div>`,
-  iconSize: [18, 18],
-  iconAnchor: [9, 9],
-});
+function criarElVertice(selecionado: boolean): HTMLElement {
+  const el = document.createElement('div');
+  const size = selecionado ? 20 : 18;
+  const bg = selecionado ? '#FFC400' : '#ffffff';
+  el.style.cssText = `width:${size}px;height:${size}px;border-radius:9999px;background:${bg};border:3px solid #0B1E6D;box-shadow:0 2px 6px rgba(0,0,0,0.45);cursor:grab;`;
+  return el;
+}
 
-const ICONE_VERTICE_SEL = L.divIcon({
-  className: 'ew-map-vertex-sel',
-  html: `<div style="width:20px;height:20px;border-radius:9999px;background:#FFC400;border:3px solid #0B1E6D;box-shadow:0 2px 8px rgba(0,0,0,0.5);cursor:grab;"></div>`,
-  iconSize: [20, 20],
-  iconAnchor: [10, 10],
-});
+function criarElMeio(): HTMLElement {
+  const el = document.createElement('div');
+  el.style.cssText =
+    'width:20px;height:20px;border-radius:9999px;background:rgba(255,255,255,0.96);color:#0B1E6D;border:2px solid #0B1E6D;box-shadow:0 1px 4px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;line-height:1;cursor:grab;user-select:none;';
+  el.textContent = '+';
+  return el;
+}
 
-const ICONE_MEIO = L.divIcon({
-  className: 'ew-map-mid',
-  html: `<div style="width:20px;height:20px;border-radius:9999px;background:rgba(255,255,255,0.95);color:#0B1E6D;border:2px solid #0B1E6D;box-shadow:0 1px 4px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:700;line-height:1;cursor:grab;">+</div>`,
-  iconSize: [20, 20],
-  iconAnchor: [10, 10],
-});
+function criarElMover(): HTMLElement {
+  const el = document.createElement('div');
+  el.style.cssText =
+    'width:24px;height:24px;border-radius:9999px;background:#0B1E6D;color:#FFC400;border:2px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;cursor:move;user-select:none;';
+  el.textContent = '✥';
+  return el;
+}
 
-const ICONE_MOVER = L.divIcon({
-  className: 'ew-map-move',
-  html: `<div style="width:24px;height:24px;border-radius:9999px;background:#0B1E6D;color:#FFC400;border:2px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;cursor:move;">✥</div>`,
-  iconSize: [24, 24],
-  iconAnchor: [12, 12],
-});
+function criarElEtiquetaLado(texto: string): HTMLElement {
+  const el = document.createElement('div');
+  el.className =
+    'pointer-events-none whitespace-nowrap rounded border border-linha bg-white/95 px-1.5 py-0.5 text-[11px] font-bold text-azul shadow-sm';
+  el.textContent = texto;
+  return el;
+}
 
 type ModoMapa =
   | 'navegar'
@@ -158,6 +171,52 @@ function instrucaoModo(modo: ModoMapa, qtdVertices: number, cfg: ConfigArranjoPl
   }
 }
 
+function construirGeoJsonPreview(
+  modo: ModoMapa,
+  vertices: [number, number][],
+  cursor?: [number, number],
+): GeoJSON.FeatureCollection {
+  const features: GeoJSON.Feature[] = [];
+  if (vertices.length === 0) {
+    return { type: 'FeatureCollection', features };
+  }
+
+  for (const pt of vertices) {
+    features.push({
+      type: 'Feature',
+      properties: { kind: 'pt' },
+      geometry: { type: 'Point', coordinates: toLngLat(pt) },
+    });
+  }
+
+  const pts = cursor ? [...vertices, cursor] : [...vertices];
+  if (modo === 'retangulo_modulos' && vertices.length === 1 && cursor) {
+    const rect = criarRetanguloDeDoisPontos(vertices[0]!, cursor);
+    features.push({
+      type: 'Feature',
+      properties: { kind: 'poly' },
+      geometry: { type: 'Polygon', coordinates: [fecharAnelLngLat(rect)] },
+    });
+  } else if (
+    (modo === 'poligono_modulos' || modo === 'poligono_terreno') &&
+    pts.length >= 3
+  ) {
+    features.push({
+      type: 'Feature',
+      properties: { kind: 'poly' },
+      geometry: { type: 'Polygon', coordinates: [fecharAnelLngLat(pts)] },
+    });
+  } else if (pts.length >= 2) {
+    features.push({
+      type: 'Feature',
+      properties: { kind: 'line' },
+      geometry: { type: 'LineString', coordinates: pts.map((p) => toLngLat(p)) },
+    });
+  }
+
+  return { type: 'FeatureCollection', features };
+}
+
 export function MapaLocalizacao({
   latitude,
   longitude,
@@ -175,7 +234,9 @@ export function MapaLocalizacao({
   const [verticeSelIdx, setVerticeSelIdx] = useState<number | null>(null);
   const [snapAtivo, setSnapAtivo] = useState(true);
   const [telaCheia, setTelaCheia] = useState(false);
-  const [zoomAtual, setZoomAtual] = useState(latitude != null ? 19 : 14);
+  const [camadaAtiva, setCamadaAtiva] = useState<CamadaBaseId>('hibrido');
+  const [menuCamadasAberto, setMenuCamadasAberto] = useState(false);
+  const [zoomAtual, setZoomAtual] = useState(latitude != null ? 18 : 14);
   const [historicoUndo, setHistoricoUndo] = useState<DemarcacaoMapa[][]>([]);
   const [historicoRedo, setHistoricoRedo] = useState<DemarcacaoMapa[][]>([]);
   const [copiadoBtn, setCopiadoBtn] = useState<string | null>(null);
@@ -190,16 +251,13 @@ export function MapaLocalizacao({
     orientacao: 'retrato',
   });
 
-  // Referências imperativas do Leaflet (zero re-render no mousemove/drag)
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<L.Map | null>(null);
-  const camadaPinoRef = useRef<L.LayerGroup | null>(null);
-  const camadaFormasRef = useRef<L.LayerGroup | null>(null);
-  const camadaEdicaoRef = useRef<L.LayerGroup | null>(null);
-  const camadaPreviewRef = useRef<L.LayerGroup | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const mapReadyRef = useRef(false);
+  const pinMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const editMarkersRef = useRef<maplibregl.Marker[]>([]);
   const jaCentralizouInicialRef = useRef(false);
 
-  // Refs para callbacks sempre atualizados dentro dos listeners do Leaflet
   const stateRef = useRef({
     modo,
     verticesAtuais,
@@ -271,32 +329,29 @@ export function MapaLocalizacao({
     [],
   );
 
-  const removerVertice = useCallback(
-    (demId: string, indice: number) => {
-      const alvo = stateRef.current.demarcacoes.find((d) => d.id === demId);
-      if (!alvo || alvo.placas) return;
-      const min = alvo.tipo === 'poligono' ? 3 : 2;
-      if (alvo.coordenadas.length <= min) {
-        toast.error(`Mínimo de ${min} vértices para este tipo de demarcação.`);
-        return;
-      }
-      const coords = alvo.coordenadas.filter((_, i) => i !== indice);
-      aplicarRef.current(
-        stateRef.current.demarcacoes.map((d) =>
-          d.id === demId
-            ? {
-                ...d,
-                coordenadas: coords,
-                areaM2: d.tipo === 'poligono' ? calcularAreaMetrosQuadrados(coords) : undefined,
-                distanciaM: d.tipo === 'linha' ? calcularDistanciaMetros(coords) : undefined,
-              }
-            : d,
-        ),
-      );
-      setVerticeSelIdx(null);
-    },
-    [],
-  );
+  const removerVertice = useCallback((demId: string, indice: number) => {
+    const alvo = stateRef.current.demarcacoes.find((d) => d.id === demId);
+    if (!alvo || alvo.placas) return;
+    const min = alvo.tipo === 'poligono' ? 3 : 2;
+    if (alvo.coordenadas.length <= min) {
+      toast.error(`Mínimo de ${min} vértices para este tipo de demarcação.`);
+      return;
+    }
+    const coords = alvo.coordenadas.filter((_, i) => i !== indice);
+    aplicarRef.current(
+      stateRef.current.demarcacoes.map((d) =>
+        d.id === demId
+          ? {
+              ...d,
+              coordenadas: coords,
+              areaM2: d.tipo === 'poligono' ? calcularAreaMetrosQuadrados(coords) : undefined,
+              distanciaM: d.tipo === 'linha' ? calcularDistanciaMetros(coords) : undefined,
+            }
+          : d,
+      ),
+    );
+    setVerticeSelIdx(null);
+  }, []);
 
   const concluirDesenho = useCallback(() => {
     const { modo: m, verticesAtuais: verts, demarcacoes: dems } = stateRef.current;
@@ -335,98 +390,187 @@ export function MapaLocalizacao({
     toast.success('Demarcação salva no projeto.');
   }, []);
 
-  // 1. Inicialização única do mapa Leaflet (estilo ApexSol: simples, rápido e com invalidateSize)
+  // Sincroniza camadas GeoJSON com as demarcações atuais
+  const sincronizarGeoJson = useCallback(
+    (dems: DemarcacaoMapa[], selId: string | null) => {
+      const map = mapRef.current;
+      if (!map || !mapReadyRef.current) return;
+      const geo = construirGeoJsonDemarcacoes(dems, selId);
+      (map.getSource('formas-src') as maplibregl.GeoJSONSource | undefined)?.setData(geo.formas);
+      (map.getSource('placas-src') as maplibregl.GeoJSONSource | undefined)?.setData(geo.placas);
+    },
+    [],
+  );
+
+  // 1. Inicialização única do mapa MapLibre GL JS (WebGL 60fps + ResizeObserver)
   useEffect(() => {
     const el = containerRef.current;
     if (!el || mapRef.current) return;
 
-    const map = L.map(el, {
-      center: latitude != null && longitude != null ? [latitude, longitude] : CENTRO_PADRAO,
+    const map = new maplibregl.Map({
+      container: el,
+      style: criarEstiloMapLibre('hibrido'),
+      center:
+        latitude != null && longitude != null
+          ? [longitude, latitude]
+          : [CENTRO_PADRAO[1], CENTRO_PADRAO[0]],
       zoom: latitude != null && longitude != null ? 18 : 14,
       maxZoom: 22,
-      scrollWheelZoom: true,
+      attributionControl: { compact: true },
     });
 
-    const hibrido = L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
-      subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
-      attribution: 'Map data &copy; Google',
-      maxNativeZoom: ZOOM_NATIVO_IMAGEM,
-      maxZoom: 22,
-    });
-    const satelite = L.tileLayer('https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
-      subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
-      attribution: 'Imagery &copy; Google',
-      maxNativeZoom: ZOOM_NATIVO_IMAGEM,
-      maxZoom: 22,
-    });
-    const esri = L.tileLayer(
-      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-      {
-        attribution: 'Tiles &copy; Esri',
-        maxNativeZoom: 18,
-        maxZoom: 22,
-      },
+    map.addControl(
+      new maplibregl.NavigationControl({ showCompass: true, showZoom: true }),
+      'top-left',
     );
-    const ruas = L.tileLayer('https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
-      subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
-      attribution: 'Map data &copy; Google',
-      maxNativeZoom: ZOOM_NATIVO_IMAGEM,
-      maxZoom: 22,
-    });
-    const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap contributors',
-      maxNativeZoom: 19,
-      maxZoom: 22,
-    });
-
-    hibrido.addTo(map);
-    L.control
-      .layers(
-        {
-          'Híbrido (Satélite + Ruas)': hibrido,
-          'Satélite puro': satelite,
-          'Satélite Esri (Alternativo)': esri,
-          'Mapa convencional (Ruas)': ruas,
-          OpenStreetMap: osm,
-        },
-        undefined,
-        { position: 'topright' },
-      )
-      .addTo(map);
-
-    const camadaFormas = L.layerGroup().addTo(map);
-    const camadaPreview = L.layerGroup().addTo(map);
-    const camadaEdicao = L.layerGroup().addTo(map);
-    const camadaPino = L.layerGroup().addTo(map);
-
-    mapRef.current = map;
-    camadaFormasRef.current = camadaFormas;
-    camadaPreviewRef.current = camadaPreview;
-    camadaEdicaoRef.current = camadaEdicao;
-    camadaPinoRef.current = camadaPino;
 
     if (latitude != null && longitude != null) {
       jaCentralizouInicialRef.current = true;
     }
 
-    const timer = window.setTimeout(() => {
-      map.invalidateSize();
-    }, 250);
+    map.on('load', () => {
+      const geo = construirGeoJsonDemarcacoes(
+        stateRef.current.demarcacoes,
+        stateRef.current.selecionadaId,
+      );
 
-    map.on('zoomend', () => {
-      setZoomAtual(map.getZoom());
+      map.addSource('formas-src', { type: 'geojson', data: geo.formas });
+      map.addSource('placas-src', { type: 'geojson', data: geo.placas });
+      map.addSource('preview-src', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      });
+
+      map.addLayer({
+        id: 'formas-fill',
+        type: 'fill',
+        source: 'formas-src',
+        filter: ['==', ['get', 'tipo'], 'poligono'],
+        paint: {
+          'fill-color': ['get', 'fill'],
+          'fill-opacity': ['get', 'fillOpacity'],
+        },
+      });
+
+      map.addLayer({
+        id: 'formas-outline',
+        type: 'line',
+        source: 'formas-src',
+        filter: ['==', ['get', 'tipo'], 'poligono'],
+        paint: {
+          'line-color': ['get', 'stroke'],
+          'line-width': ['get', 'weight'],
+        },
+      });
+
+      map.addLayer({
+        id: 'placas-fill',
+        type: 'fill',
+        source: 'placas-src',
+        paint: {
+          'fill-color': ['get', 'fill'],
+          'fill-opacity': ['get', 'fillOpacity'],
+        },
+      });
+
+      map.addLayer({
+        id: 'placas-outline',
+        type: 'line',
+        source: 'placas-src',
+        paint: {
+          'line-color': ['get', 'stroke'],
+          'line-width': ['get', 'weight'],
+        },
+      });
+
+      map.addLayer({
+        id: 'formas-line',
+        type: 'line',
+        source: 'formas-src',
+        filter: ['==', ['get', 'tipo'], 'linha'],
+        paint: {
+          'line-color': ['get', 'stroke'],
+          'line-width': ['get', 'weight'],
+        },
+      });
+
+      map.addLayer({
+        id: 'formas-point',
+        type: 'circle',
+        source: 'formas-src',
+        filter: ['==', ['get', 'tipo'], 'ponto'],
+        paint: {
+          'circle-radius': 8,
+          'circle-color': ['get', 'fill'],
+          'circle-stroke-color': ['get', 'stroke'],
+          'circle-stroke-width': ['get', 'weight'],
+          'circle-opacity': 0.9,
+        },
+      });
+
+      map.addLayer({
+        id: 'preview-fill',
+        type: 'fill',
+        source: 'preview-src',
+        filter: ['==', ['get', 'kind'], 'poly'],
+        paint: {
+          'fill-color': '#FFC400',
+          'fill-opacity': 0.22,
+        },
+      });
+
+      map.addLayer({
+        id: 'preview-line',
+        type: 'line',
+        source: 'preview-src',
+        paint: {
+          'line-color': '#0B1E6D',
+          'line-width': 2.5,
+          'line-dasharray': [2, 2],
+        },
+      });
+
+      map.addLayer({
+        id: 'preview-pts',
+        type: 'circle',
+        source: 'preview-src',
+        filter: ['==', ['get', 'kind'], 'pt'],
+        paint: {
+          'circle-radius': 5,
+          'circle-color': '#ffffff',
+          'circle-stroke-color': '#0B1E6D',
+          'circle-stroke-width': 2.5,
+        },
+      });
+
+      mapReadyRef.current = true;
+      sincronizarGeoJson(stateRef.current.demarcacoes, stateRef.current.selecionadaId);
     });
 
-    map.on('click', (e: L.LeafletMouseEvent) => {
+    map.on('zoomend', () => {
+      setZoomAtual(Math.round(map.getZoom() * 10) / 10);
+    });
+
+    map.on('click', (e: maplibregl.MapMouseEvent) => {
       const latlngRaw: [number, number] = [
-        Number(e.latlng.lat.toFixed(6)),
-        Number(e.latlng.lng.toFixed(6)),
+        Number(e.lngLat.lat.toFixed(6)),
+        Number(e.lngLat.lng.toFixed(6)),
       ];
       const st = stateRef.current;
 
       if (st.modo === 'navegar') {
-        setSelecionadaId(null);
-        setVerticeSelIdx(null);
+        const layers = ['placas-fill', 'formas-fill', 'formas-line', 'formas-point'].filter((id) =>
+          Boolean(map.getLayer(id)),
+        );
+        const hits = layers.length > 0 ? map.queryRenderedFeatures(e.point, { layers }) : [];
+        const demId = hits[0]?.properties?.demId as string | undefined;
+        if (demId) {
+          setSelecionadaId(demId);
+          setVerticeSelIdx(null);
+        } else {
+          setSelecionadaId(null);
+          setVerticeSelIdx(null);
+        }
         return;
       }
 
@@ -499,485 +643,433 @@ export function MapaLocalizacao({
       setVerticesAtuais((prev) => [...prev, latlng]);
     });
 
-    // Prévia ao vivo ("rubber-band") puramente imperativa no Leaflet — ZERO re-renders React!
-    map.on('mousemove', (e: L.LeafletMouseEvent) => {
+    // Prévia ao vivo ("rubber-band") puramente na GPU — ZERO re-renders React
+    map.on('mousemove', (e: maplibregl.MapMouseEvent) => {
       const st = stateRef.current;
-      const previewGroup = camadaPreviewRef.current;
-      if (!previewGroup) return;
-      previewGroup.clearLayers();
 
-      const cursor: [number, number] = [
-        Number(e.latlng.lat.toFixed(6)),
-        Number(e.latlng.lng.toFixed(6)),
-      ];
-
-      if (st.modo === 'placas') {
-        const arr = gerarArranjoPlacas(cursor, st.configPlacas);
-        L.polygon(arr.contorno, {
-          color: '#FFC400',
-          fillColor: '#0B1E6D',
-          fillOpacity: 0.15,
-          dashArray: '5 4',
-          weight: 2,
-          interactive: false,
-        }).addTo(previewGroup);
-        for (const pl of arr.placas) {
-          L.polygon(pl, {
-            color: '#93C5FD',
-            fillColor: '#0B1E6D',
-            fillOpacity: 0.45,
-            weight: 1,
-            interactive: false,
-          }).addTo(previewGroup);
-        }
+      if (st.modo === 'navegar') {
+        const layers = ['placas-fill', 'formas-fill', 'formas-line', 'formas-point'].filter((id) =>
+          Boolean(map.getLayer(id)),
+        );
+        const hits = layers.length > 0 ? map.queryRenderedFeatures(e.point, { layers }) : [];
+        map.getCanvas().style.cursor = hits.length > 0 ? 'pointer' : '';
         return;
       }
 
+      map.getCanvas().style.cursor = 'crosshair';
+      if (!mapReadyRef.current || st.verticesAtuais.length === 0) return;
       if (
-        st.verticesAtuais.length === 0 ||
-        st.modo === 'navegar' ||
-        st.modo === 'marcador' ||
-        st.modo === 'ponto'
+        st.modo !== 'poligono_modulos' &&
+        st.modo !== 'poligono_terreno' &&
+        st.modo !== 'linha' &&
+        st.modo !== 'retangulo_modulos'
       ) {
         return;
       }
 
-      const ehPoligono =
-        st.modo === 'poligono_modulos' ||
-        st.modo === 'poligono_terreno' ||
-        st.modo === 'retangulo_modulos';
-      const pts =
-        st.modo === 'retangulo_modulos' && st.verticesAtuais.length === 1
-          ? criarRetanguloDeDoisPontos(st.verticesAtuais[0]!, cursor)
-          : [...st.verticesAtuais, cursor];
-
-      if (ehPoligono && pts.length >= 3) {
-        L.polygon(pts, {
-          color: '#0B1E6D',
-          fillColor: '#FFC400',
-          fillOpacity: 0.25,
-          dashArray: '6 4',
-          weight: 2.5,
-          interactive: false,
-        }).addTo(previewGroup);
-      } else {
-        L.polyline(pts, {
-          color: '#0B1E6D',
-          weight: 2.5,
-          dashArray: '6 4',
-          interactive: false,
-        }).addTo(previewGroup);
-      }
-
-      for (const v of st.verticesAtuais) {
-        L.circleMarker(v, {
-          radius: 5,
-          color: '#0B1E6D',
-          fillColor: '#FFC400',
-          fillOpacity: 1,
-          interactive: false,
-        }).addTo(previewGroup);
-      }
-
-      for (const lado of calcularLados(pts, ehPoligono && pts.length >= 3)) {
-        L.tooltip({ permanent: true, direction: 'center', interactive: false })
-          .setLatLng(lado.meio)
-          .setContent(`${formatarNumero(lado.metros, 1)} m`)
-          .addTo(previewGroup);
-      }
+      const cursor = resolverSnap([
+        Number(e.lngLat.lat.toFixed(6)),
+        Number(e.lngLat.lng.toFixed(6)),
+      ]);
+      const src = map.getSource('preview-src') as maplibregl.GeoJSONSource | undefined;
+      src?.setData(construirGeoJsonPreview(st.modo, st.verticesAtuais, cursor));
     });
 
+    const ro = new ResizeObserver(() => {
+      map.resize();
+    });
+    ro.observe(el);
+
+    mapRef.current = map;
+
     return () => {
-      window.clearTimeout(timer);
+      ro.disconnect();
+      pinMarkerRef.current?.remove();
+      pinMarkerRef.current = null;
+      editMarkersRef.current.forEach((m) => m.remove());
+      editMarkersRef.current = [];
+      mapReadyRef.current = false;
       map.remove();
       mapRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 2. Centraliza quando coordenadas chegam pela 1ª vez (ex.: ao reabrir projeto do servidor)
+  // 2. Sincroniza camada base escolhida sem recriar o mapa
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (!jaCentralizouInicialRef.current && latitude != null && longitude != null) {
+    for (const c of CAMADAS_BASE) {
+      if (map.getLayer(`base-${c.id}`)) {
+        map.setLayoutProperty(
+          `base-${c.id}`,
+          'visibility',
+          c.id === camadaAtiva ? 'visible' : 'none',
+        );
+      }
+    }
+  }, [camadaAtiva]);
+
+  // 3. Tela cheia: trava scroll do body e força resize imediato do WebGL
+  useEffect(() => {
+    document.body.style.overflow = telaCheia ? 'hidden' : '';
+    const map = mapRef.current;
+    if (map) {
+      requestAnimationFrame(() => map.resize());
+      const t = window.setTimeout(() => map.resize(), 80);
+      return () => {
+        window.clearTimeout(t);
+        document.body.style.overflow = '';
+      };
+    }
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [telaCheia]);
+
+  // 4. Sincroniza pino principal (centraliza apenas na primeira carga)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (latitude == null || longitude == null) {
+      pinMarkerRef.current?.remove();
+      pinMarkerRef.current = null;
+      return;
+    }
+
+    if (!pinMarkerRef.current) {
+      const marker = new maplibregl.Marker({
+        element: criarElPino(),
+        draggable: true,
+      })
+        .setLngLat([longitude, latitude])
+        .addTo(map);
+
+      marker.on('dragend', () => {
+        const pos = marker.getLngLat();
+        onChangeRef.current({
+          latitude: Number(pos.lat.toFixed(6)),
+          longitude: Number(pos.lng.toFixed(6)),
+        });
+      });
+
+      pinMarkerRef.current = marker;
+    } else {
+      pinMarkerRef.current.setLngLat([longitude, latitude]);
+    }
+
+    if (!jaCentralizouInicialRef.current) {
       jaCentralizouInicialRef.current = true;
-      map.setView([latitude, longitude], 18, { animate: false });
-      setZoomAtual(18);
-      window.setTimeout(() => map.invalidateSize(), 150);
+      map.jumpTo({ center: [longitude, latitude], zoom: 18 });
     }
   }, [latitude, longitude]);
 
-  // 3. Atualiza cursor, doubleClickZoom e limpa preview quando muda o modo
+  // 5. Sincroniza prévia ao mudar vértices ou modo
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReadyRef.current) return;
+    const src = map.getSource('preview-src') as maplibregl.GeoJSONSource | undefined;
+    src?.setData(construirGeoJsonPreview(modo, verticesAtuais));
+  }, [modo, verticesAtuais]);
+
+  // 6. Sincroniza formas GeoJSON + marcadores de edição (vértices, +, mover, medidas)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    const container = map.getContainer();
-    container.style.cursor = modo === 'navegar' ? '' : 'crosshair';
-    if (modo === 'navegar' || modo === 'marcador') {
-      map.doubleClickZoom.enable();
-    } else {
-      map.doubleClickZoom.disable();
-    }
-    if (modo === 'navegar' || modo === 'marcador' || modo === 'ponto') {
-      camadaPreviewRef.current?.clearLayers();
-    }
-  }, [modo]);
 
-  // 4. Recalcula tamanho ao alternar tela cheia
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const timer = window.setTimeout(() => map.invalidateSize(), 120);
-    return () => window.clearTimeout(timer);
-  }, [telaCheia]);
+    sincronizarGeoJson(demarcacoes, selecionadaId);
 
-  // 5. Renderiza o pino principal arrastável
-  useEffect(() => {
-    const group = camadaPinoRef.current;
-    if (!group) return;
-    group.clearLayers();
-    if (latitude == null || longitude == null) return;
+    editMarkersRef.current.forEach((m) => m.remove());
+    editMarkersRef.current = [];
 
-    const marker = L.marker([latitude, longitude], {
-      icon: ICONE_PINO,
-      draggable: modo === 'navegar' || modo === 'marcador',
-    });
-    marker.on('dragend', () => {
-      const pos = marker.getLatLng();
-      onChangeRef.current({
-        latitude: Number(pos.lat.toFixed(6)),
-        longitude: Number(pos.lng.toFixed(6)),
+    const selDem = demarcacoes.find((d) => d.id === selecionadaId);
+    if (!selDem) return;
+
+    if (selDem.placas && selDem.coordenadas.length >= 3) {
+      const centro = calcularCentroide(selDem.coordenadas);
+      const moverMarker = new maplibregl.Marker({
+        element: criarElMover(),
+        draggable: true,
+      })
+        .setLngLat(toLngLat(centro))
+        .addTo(map);
+
+      moverMarker.on('drag', () => {
+        const pos = moverMarker.getLngLat();
+        const novoCentro: [number, number] = [pos.lat, pos.lng];
+        const movidas = transladarPontos(
+          selDem.coordenadas,
+          novoCentro[0] - centro[0],
+          novoCentro[1] - centro[1],
+        );
+        sincronizarGeoJson(
+          stateRef.current.demarcacoes.map((d) =>
+            d.id === selDem.id ? { ...d, coordenadas: movidas } : d,
+          ),
+          selDem.id,
+        );
       });
-    });
-    marker.addTo(group);
-  }, [latitude, longitude, modo]);
 
-  // 6. Renderiza formas salvas + alças de edição imperativas (120fps no drag!)
-  useEffect(() => {
-    const formasGroup = camadaFormasRef.current;
-    const edicaoGroup = camadaEdicaoRef.current;
-    if (!formasGroup || !edicaoGroup) return;
-
-    formasGroup.clearLayers();
-    edicaoGroup.clearLayers();
-
-    const podeSelecionar = modo === 'navegar';
-
-    for (const dem of demarcacoes) {
-      const corBase = CORES_DEMARCACAO[dem.categoria];
-      const stroke = dem.cor ?? corBase.stroke;
-      const fill = dem.cor ?? corBase.fill;
-      const sel = selecionadaId === dem.id;
-
-      if (dem.placas && dem.coordenadas.length >= 3) {
-        const centro = calcularCentroide(dem.coordenadas);
-        const arr = gerarArranjoPlacas(centro, dem.placas);
-        const contornoLayer = L.polygon(arr.contorno, {
-          color: sel ? '#FFC400' : '#0B1E6D',
-          fillColor: '#0B1E6D',
-          fillOpacity: 0.12,
-          weight: sel ? 3 : 2,
-          interactive: podeSelecionar,
-        }).addTo(formasGroup);
-
-        contornoLayer.bindTooltip(
-          `${dem.rotulo} (${arr.totalPlacas} placas · ${formatarNumero(arr.areaTotalM2, 1)} m²)`,
-          { sticky: true },
+      moverMarker.on('dragend', () => {
+        const pos = moverMarker.getLngLat();
+        const novoCentro: [number, number] = [
+          Number(pos.lat.toFixed(6)),
+          Number(pos.lng.toFixed(6)),
+        ];
+        const arranjo = gerarArranjoPlacas(novoCentro, selDem.placas!);
+        aplicarRef.current(
+          stateRef.current.demarcacoes.map((d) =>
+            d.id === selDem.id
+              ? { ...d, coordenadas: arranjo.contorno, areaM2: arranjo.areaTotalM2 }
+              : d,
+          ),
         );
-        contornoLayer.on('click', (e) => {
-          L.DomEvent.stopPropagation(e);
-          setSelecionadaId(dem.id);
-          setVerticeSelIdx(null);
-        });
+      });
 
-        const placasLayers: L.Polygon[] = [];
-        for (const pl of arr.placas) {
-          const pLayer = L.polygon(pl, {
-            color: sel ? '#FFC400' : '#93C5FD',
-            fillColor: '#0B1E6D',
-            fillOpacity: 0.72,
-            weight: 1,
-            interactive: podeSelecionar,
-          }).addTo(formasGroup);
-          pLayer.on('click', (e) => {
-            L.DomEvent.stopPropagation(e);
-            setSelecionadaId(dem.id);
-            setVerticeSelIdx(null);
-          });
-          placasLayers.push(pLayer);
-        }
-
-        if (sel) {
-          const moverMarker = L.marker(centro, { icon: ICONE_MOVER, draggable: true }).addTo(
-            edicaoGroup,
-          );
-          moverMarker.on('drag', () => {
-            const pos = moverMarker.getLatLng();
-            const novoArr = gerarArranjoPlacas([pos.lat, pos.lng], dem.placas!);
-            contornoLayer.setLatLngs(novoArr.contorno);
-            placasLayers.forEach((plLayer, idx) => {
-              if (novoArr.placas[idx]) plLayer.setLatLngs(novoArr.placas[idx]!);
-            });
-          });
-          moverMarker.on('dragend', () => {
-            const pos = moverMarker.getLatLng();
-            const dLat = pos.lat - centro[0];
-            const dLng = pos.lng - centro[1];
-            const novasCoords = transladarPontos(dem.coordenadas, dLat, dLng);
-            aplicarRef.current(
-              stateRef.current.demarcacoes.map((d) =>
-                d.id === dem.id ? { ...d, coordenadas: novasCoords } : d,
-              ),
-            );
-          });
-        }
-        continue;
-      }
-
-      if (dem.tipo === 'poligono' && dem.coordenadas.length >= 3) {
-        const poly = L.polygon(dem.coordenadas, {
-          color: stroke,
-          fillColor: fill,
-          fillOpacity: sel ? 0.36 : 0.24,
-          weight: sel ? 3.5 : 2.5,
-          interactive: podeSelecionar,
-        }).addTo(formasGroup);
-
-        poly.bindTooltip(
-          `${dem.rotulo}${dem.areaM2 != null ? ` (${formatarNumero(dem.areaM2, 2)} m²)` : ''}`,
-          { sticky: true },
-        );
-        poly.on('click', (e) => {
-          L.DomEvent.stopPropagation(e);
-          setSelecionadaId(dem.id);
-          setVerticeSelIdx(null);
-        });
-
-        if (sel) {
-          // Etiquetas de medida dos lados
-          const ladosLayers: L.Tooltip[] = [];
-          const atualizarEtiquetasLados = (coords: [number, number][]) => {
-            ladosLayers.forEach((t) => edicaoGroup.removeLayer(t));
-            ladosLayers.length = 0;
-            for (const lado of calcularLados(coords, true)) {
-              const tt = L.tooltip({ permanent: true, direction: 'center', interactive: false })
-                .setLatLng(lado.meio)
-                .setContent(`${formatarNumero(lado.metros, 1)} m`)
-                .addTo(edicaoGroup);
-              ladosLayers.push(tt);
-            }
-          };
-          atualizarEtiquetasLados(dem.coordenadas);
-
-          // Alça central de mover todo o polígono
-          const centro = calcularCentroide(dem.coordenadas);
-          const moverMarker = L.marker(centro, { icon: ICONE_MOVER, draggable: true }).addTo(
-            edicaoGroup,
-          );
-          moverMarker.on('drag', () => {
-            const pos = moverMarker.getLatLng();
-            const movidas = transladarPontos(
-              dem.coordenadas,
-              pos.lat - centro[0],
-              pos.lng - centro[1],
-            );
-            poly.setLatLngs(movidas);
-            atualizarEtiquetasLados(movidas);
-          });
-          moverMarker.on('dragend', () => {
-            const pos = moverMarker.getLatLng();
-            const movidas = transladarPontos(
-              dem.coordenadas,
-              pos.lat - centro[0],
-              pos.lng - centro[1],
-            );
-            aplicarRef.current(
-              stateRef.current.demarcacoes.map((d) =>
-                d.id === dem.id ? { ...d, coordenadas: movidas } : d,
-              ),
-            );
-          });
-
-          // Vértices arrastáveis + clique para selecionar + clique direito para excluir
-          dem.coordenadas.forEach((coord, idx) => {
-            const vMarker = L.marker(coord, {
-              icon: verticeSelIdx === idx ? ICONE_VERTICE_SEL : ICONE_VERTICE,
-              draggable: true,
-            }).addTo(edicaoGroup);
-
-            vMarker.on('click', (e) => {
-              L.DomEvent.stopPropagation(e);
-              setVerticeSelIdx(idx);
-            });
-            vMarker.on('drag', () => {
-              const pos = vMarker.getLatLng();
-              const temp = dem.coordenadas.map((c, i) =>
-                i === idx ? ([pos.lat, pos.lng] as [number, number]) : c,
-              );
-              poly.setLatLngs(temp);
-              atualizarEtiquetasLados(temp);
-            });
-            vMarker.on('dragend', () => {
-              const pos = vMarker.getLatLng();
-              const snapped = resolverSnap(
-                [Number(pos.lat.toFixed(6)), Number(pos.lng.toFixed(6))],
-                dem.id,
-              );
-              const novasCoords = dem.coordenadas.map((c, i) => (i === idx ? snapped : c));
-              aplicarRef.current(
-                stateRef.current.demarcacoes.map((d) =>
-                  d.id === dem.id
-                    ? {
-                        ...d,
-                        coordenadas: novasCoords,
-                        areaM2: calcularAreaMetrosQuadrados(novasCoords),
-                      }
-                    : d,
-                ),
-              );
-            });
-            vMarker.on('contextmenu', (e) => {
-              L.DomEvent.stopPropagation(e);
-              removerVertice(dem.id, idx);
-            });
-          });
-
-          // Pontos médios (+) para inserir novo vértice clicando ou arrastando
-          calcularLados(dem.coordenadas, true).forEach((lado, idx) => {
-            const midMarker = L.marker(lado.meio, { icon: ICONE_MEIO, draggable: true }).addTo(
-              edicaoGroup,
-            );
-            midMarker.on('click', (e) => {
-              L.DomEvent.stopPropagation(e);
-              const novasCoords = inserirVerticeEmAresta(dem.coordenadas, idx, [
-                Number(lado.meio[0].toFixed(6)),
-                Number(lado.meio[1].toFixed(6)),
-              ]);
-              aplicarRef.current(
-                stateRef.current.demarcacoes.map((d) =>
-                  d.id === dem.id
-                    ? {
-                        ...d,
-                        coordenadas: novasCoords,
-                        areaM2: calcularAreaMetrosQuadrados(novasCoords),
-                      }
-                    : d,
-                ),
-              );
-              setVerticeSelIdx(idx + 1);
-            });
-            midMarker.on('drag', () => {
-              const pos = midMarker.getLatLng();
-              const temp = inserirVerticeEmAresta(dem.coordenadas, idx, [pos.lat, pos.lng]);
-              poly.setLatLngs(temp);
-              atualizarEtiquetasLados(temp);
-            });
-            midMarker.on('dragend', () => {
-              const pos = midMarker.getLatLng();
-              const snapped = resolverSnap(
-                [Number(pos.lat.toFixed(6)), Number(pos.lng.toFixed(6))],
-                dem.id,
-              );
-              const novasCoords = inserirVerticeEmAresta(dem.coordenadas, idx, snapped);
-              aplicarRef.current(
-                stateRef.current.demarcacoes.map((d) =>
-                  d.id === dem.id
-                    ? {
-                        ...d,
-                        coordenadas: novasCoords,
-                        areaM2: calcularAreaMetrosQuadrados(novasCoords),
-                      }
-                    : d,
-                ),
-              );
-              setVerticeSelIdx(idx + 1);
-            });
-          });
-        }
-        continue;
-      }
-
-      if (dem.tipo === 'linha' && dem.coordenadas.length >= 2) {
-        const line = L.polyline(dem.coordenadas, {
-          color: stroke,
-          weight: sel ? 4 : 3,
-          interactive: podeSelecionar,
-        }).addTo(formasGroup);
-
-        line.bindTooltip(
-          `${dem.rotulo}${dem.distanciaM != null ? ` (${formatarNumero(dem.distanciaM, 2)} m)` : ''}`,
-          { sticky: true },
-        );
-        line.on('click', (e) => {
-          L.DomEvent.stopPropagation(e);
-          setSelecionadaId(dem.id);
-          setVerticeSelIdx(null);
-        });
-
-        if (sel) {
-          dem.coordenadas.forEach((coord, idx) => {
-            const vMarker = L.marker(coord, {
-              icon: verticeSelIdx === idx ? ICONE_VERTICE_SEL : ICONE_VERTICE,
-              draggable: true,
-            }).addTo(edicaoGroup);
-            vMarker.on('click', (e) => {
-              L.DomEvent.stopPropagation(e);
-              setVerticeSelIdx(idx);
-            });
-            vMarker.on('drag', () => {
-              const pos = vMarker.getLatLng();
-              line.setLatLngs(
-                dem.coordenadas.map((c, i) =>
-                  i === idx ? ([pos.lat, pos.lng] as [number, number]) : c,
-                ),
-              );
-            });
-            vMarker.on('dragend', () => {
-              const pos = vMarker.getLatLng();
-              const snapped = resolverSnap(
-                [Number(pos.lat.toFixed(6)), Number(pos.lng.toFixed(6))],
-                dem.id,
-              );
-              const novasCoords = dem.coordenadas.map((c, i) => (i === idx ? snapped : c));
-              aplicarRef.current(
-                stateRef.current.demarcacoes.map((d) =>
-                  d.id === dem.id
-                    ? {
-                        ...d,
-                        coordenadas: novasCoords,
-                        distanciaM: calcularDistanciaMetros(novasCoords),
-                      }
-                    : d,
-                ),
-              );
-            });
-            vMarker.on('contextmenu', (e) => {
-              L.DomEvent.stopPropagation(e);
-              removerVertice(dem.id, idx);
-            });
-          });
-        }
-        continue;
-      }
-
-      if (dem.tipo === 'ponto' && dem.coordenadas[0]) {
-        const pt = L.circleMarker(dem.coordenadas[0], {
-          radius: 8,
-          color: stroke,
-          fillColor: fill,
-          fillOpacity: 0.9,
-          weight: 2,
-          interactive: podeSelecionar,
-        }).addTo(formasGroup);
-        pt.bindTooltip(dem.rotulo);
-        pt.on('click', (e) => {
-          L.DomEvent.stopPropagation(e);
-          setSelecionadaId(dem.id);
-          setVerticeSelIdx(null);
-        });
-      }
+      editMarkersRef.current.push(moverMarker);
+      return;
     }
-  }, [demarcacoes, selecionadaId, verticeSelIdx, modo, resolverSnap, removerVertice]);
+
+    if (selDem.tipo === 'poligono' && selDem.coordenadas.length >= 3) {
+      let ladosMarkers: maplibregl.Marker[] = [];
+
+      const atualizarEtiquetasLados = (coords: [number, number][]) => {
+        ladosMarkers.forEach((m) => m.remove());
+        ladosMarkers = calcularLados(coords, true).map((lado) =>
+          new maplibregl.Marker({
+            element: criarElEtiquetaLado(`${formatarNumero(lado.metros, 1)} m`),
+          })
+            .setLngLat(toLngLat(lado.meio))
+            .addTo(map),
+        );
+        editMarkersRef.current.push(...ladosMarkers);
+      };
+
+      atualizarEtiquetasLados(selDem.coordenadas);
+
+      // Alça central de mover
+      const centro = calcularCentroide(selDem.coordenadas);
+      const moverMarker = new maplibregl.Marker({
+        element: criarElMover(),
+        draggable: true,
+      })
+        .setLngLat(toLngLat(centro))
+        .addTo(map);
+
+      moverMarker.on('drag', () => {
+        const pos = moverMarker.getLngLat();
+        const movidas = transladarPontos(
+          selDem.coordenadas,
+          pos.lat - centro[0],
+          pos.lng - centro[1],
+        );
+        sincronizarGeoJson(
+          stateRef.current.demarcacoes.map((d) =>
+            d.id === selDem.id ? { ...d, coordenadas: movidas } : d,
+          ),
+          selDem.id,
+        );
+        atualizarEtiquetasLados(movidas);
+      });
+
+      moverMarker.on('dragend', () => {
+        const pos = moverMarker.getLngLat();
+        const movidas = transladarPontos(
+          selDem.coordenadas,
+          pos.lat - centro[0],
+          pos.lng - centro[1],
+        );
+        aplicarRef.current(
+          stateRef.current.demarcacoes.map((d) =>
+            d.id === selDem.id ? { ...d, coordenadas: movidas } : d,
+          ),
+        );
+      });
+      editMarkersRef.current.push(moverMarker);
+
+      // Vértices arrastáveis
+      selDem.coordenadas.forEach((coord, idx) => {
+        const elV = criarElVertice(verticeSelIdx === idx);
+        elV.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          setVerticeSelIdx(idx);
+        });
+        elV.addEventListener('contextmenu', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          removerVertice(selDem.id, idx);
+        });
+
+        const vMarker = new maplibregl.Marker({
+          element: elV,
+          draggable: true,
+        })
+          .setLngLat(toLngLat(coord))
+          .addTo(map);
+
+        vMarker.on('drag', () => {
+          const pos = vMarker.getLngLat();
+          const temp = selDem.coordenadas.map((c, i) =>
+            i === idx ? ([pos.lat, pos.lng] as [number, number]) : c,
+          );
+          sincronizarGeoJson(
+            stateRef.current.demarcacoes.map((d) =>
+              d.id === selDem.id ? { ...d, coordenadas: temp } : d,
+            ),
+            selDem.id,
+          );
+          atualizarEtiquetasLados(temp);
+        });
+
+        vMarker.on('dragend', () => {
+          const pos = vMarker.getLngLat();
+          const snapped = resolverSnap(
+            [Number(pos.lat.toFixed(6)), Number(pos.lng.toFixed(6))],
+            selDem.id,
+          );
+          const novasCoords = selDem.coordenadas.map((c, i) => (i === idx ? snapped : c));
+          aplicarRef.current(
+            stateRef.current.demarcacoes.map((d) =>
+              d.id === selDem.id
+                ? {
+                    ...d,
+                    coordenadas: novasCoords,
+                    areaM2: calcularAreaMetrosQuadrados(novasCoords),
+                  }
+                : d,
+            ),
+          );
+        });
+
+        editMarkersRef.current.push(vMarker);
+      });
+
+      // Pontos médios (+) para inserir novo vértice clicando ou arrastando
+      calcularLados(selDem.coordenadas, true).forEach((lado, idx) => {
+        const elM = criarElMeio();
+        elM.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const novasCoords = inserirVerticeEmAresta(selDem.coordenadas, idx, [
+            Number(lado.meio[0].toFixed(6)),
+            Number(lado.meio[1].toFixed(6)),
+          ]);
+          aplicarRef.current(
+            stateRef.current.demarcacoes.map((d) =>
+              d.id === selDem.id
+                ? {
+                    ...d,
+                    coordenadas: novasCoords,
+                    areaM2: calcularAreaMetrosQuadrados(novasCoords),
+                  }
+                : d,
+            ),
+          );
+          setVerticeSelIdx(idx + 1);
+        });
+
+        const midMarker = new maplibregl.Marker({
+          element: elM,
+          draggable: true,
+        })
+          .setLngLat(toLngLat(lado.meio))
+          .addTo(map);
+
+        midMarker.on('drag', () => {
+          const pos = midMarker.getLngLat();
+          const temp = inserirVerticeEmAresta(selDem.coordenadas, idx, [pos.lat, pos.lng]);
+          sincronizarGeoJson(
+            stateRef.current.demarcacoes.map((d) =>
+              d.id === selDem.id ? { ...d, coordenadas: temp } : d,
+            ),
+            selDem.id,
+          );
+          atualizarEtiquetasLados(temp);
+        });
+
+        midMarker.on('dragend', () => {
+          const pos = midMarker.getLngLat();
+          const snapped = resolverSnap(
+            [Number(pos.lat.toFixed(6)), Number(pos.lng.toFixed(6))],
+            selDem.id,
+          );
+          const novasCoords = inserirVerticeEmAresta(selDem.coordenadas, idx, snapped);
+          aplicarRef.current(
+            stateRef.current.demarcacoes.map((d) =>
+              d.id === selDem.id
+                ? {
+                    ...d,
+                    coordenadas: novasCoords,
+                    areaM2: calcularAreaMetrosQuadrados(novasCoords),
+                  }
+                : d,
+            ),
+          );
+          setVerticeSelIdx(idx + 1);
+        });
+
+        editMarkersRef.current.push(midMarker);
+      });
+      return;
+    }
+
+    if (selDem.tipo === 'linha' && selDem.coordenadas.length >= 2) {
+      selDem.coordenadas.forEach((coord, idx) => {
+        const elV = criarElVertice(verticeSelIdx === idx);
+        elV.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          setVerticeSelIdx(idx);
+        });
+        elV.addEventListener('contextmenu', (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          removerVertice(selDem.id, idx);
+        });
+
+        const vMarker = new maplibregl.Marker({
+          element: elV,
+          draggable: true,
+        })
+          .setLngLat(toLngLat(coord))
+          .addTo(map);
+
+        vMarker.on('drag', () => {
+          const pos = vMarker.getLngLat();
+          const temp = selDem.coordenadas.map((c, i) =>
+            i === idx ? ([pos.lat, pos.lng] as [number, number]) : c,
+          );
+          sincronizarGeoJson(
+            stateRef.current.demarcacoes.map((d) =>
+              d.id === selDem.id ? { ...d, coordenadas: temp } : d,
+            ),
+            selDem.id,
+          );
+        });
+
+        vMarker.on('dragend', () => {
+          const pos = vMarker.getLngLat();
+          const snapped = resolverSnap(
+            [Number(pos.lat.toFixed(6)), Number(pos.lng.toFixed(6))],
+            selDem.id,
+          );
+          const novasCoords = selDem.coordenadas.map((c, i) => (i === idx ? snapped : c));
+          aplicarRef.current(
+            stateRef.current.demarcacoes.map((d) =>
+              d.id === selDem.id
+                ? {
+                    ...d,
+                    coordenadas: novasCoords,
+                    distanciaM: calcularDistanciaMetros(novasCoords),
+                  }
+                : d,
+            ),
+          );
+        });
+
+        editMarkersRef.current.push(vMarker);
+      });
+    }
+  }, [demarcacoes, selecionadaId, verticeSelIdx, resolverSnap, removerVertice, sincronizarGeoJson]);
 
   // Atalhos de teclado
   useEffect(() => {
@@ -1052,7 +1144,7 @@ export function MapaLocalizacao({
       const lat = Number(coordsDiretas.latitude.toFixed(6));
       const lng = Number(coordsDiretas.longitude.toFixed(6));
       onChange({ latitude: lat, longitude: lng });
-      mapRef.current?.setView([lat, lng], 19, { animate: true });
+      mapRef.current?.flyTo({ center: [lng, lat], zoom: 18, duration: 500 });
       setEntradaColar('');
       toast.success('Pino posicionado pelas coordenadas.');
       return;
@@ -1068,7 +1160,7 @@ export function MapaLocalizacao({
       const lat = Number(coords.latitude.toFixed(6));
       const lng = Number(coords.longitude.toFixed(6));
       onChange({ latitude: lat, longitude: lng });
-      mapRef.current?.setView([lat, lng], 19, { animate: true });
+      mapRef.current?.flyTo({ center: [lng, lat], zoom: 18, duration: 500 });
       toast.success('Mapa centralizado. Arraste o pino para ajuste fino sobre o telhado.');
     } catch {
       toast.error('Não foi possível consultar o endereço agora.');
@@ -1079,8 +1171,10 @@ export function MapaLocalizacao({
 
   function centralizarNoPino() {
     if (latitude == null || longitude == null || !mapRef.current) return;
-    mapRef.current.setView([latitude, longitude], Math.max(mapRef.current.getZoom(), 19), {
-      animate: true,
+    mapRef.current.flyTo({
+      center: [longitude, latitude],
+      zoom: Math.max(mapRef.current.getZoom(), 18),
+      duration: 450,
     });
   }
 
@@ -1243,7 +1337,7 @@ export function MapaLocalizacao({
       <div
         className={
           telaCheia
-            ? 'fixed inset-0 z-50 flex flex-col gap-3 bg-white p-3 sm:p-5'
+            ? 'fixed inset-0 z-[9999] flex flex-col gap-3 bg-white p-3 sm:p-5'
             : 'space-y-3'
         }
       >
@@ -1258,7 +1352,7 @@ export function MapaLocalizacao({
         )}
 
         {(ferramentasAbertas || telaCheia) && (
-          <div className="space-y-2.5 rounded-[14px] border border-linha bg-nevoa p-3">
+          <div className="max-h-[38vh] space-y-2.5 overflow-y-auto rounded-[14px] border border-linha bg-nevoa p-3 sm:max-h-none">
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
@@ -1581,15 +1675,48 @@ export function MapaLocalizacao({
 
         <div
           className={`relative z-0 isolate overflow-hidden rounded-[12px] border border-linha ${
-            telaCheia ? 'flex-1' : ''
+            telaCheia ? 'min-h-0 flex-1' : ''
           }`}
         >
           {zoomAtual > ZOOM_NATIVO_IMAGEM && (
-            <div className="pointer-events-none absolute bottom-3 left-3 z-[400] rounded-[8px] border border-linha bg-white/95 px-2.5 py-1 text-xs font-medium text-texto">
+            <div className="pointer-events-none absolute bottom-3 left-3 z-10 rounded-[8px] border border-linha bg-white/95 px-2.5 py-1 text-xs font-medium text-texto shadow-sm">
               Zoom digital ({zoomAtual}x) além da resolução original da imagem — traços vetoriais
               seguem nítidos.
             </div>
           )}
+
+          <div className="absolute right-2.5 top-2.5 z-10 flex flex-col items-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => setMenuCamadasAberto((prev) => !prev)}
+              aria-label="Selecionar camada do mapa"
+              className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-[10px] border border-linha bg-white/95 text-azul shadow-sm hover:bg-nevoa"
+            >
+              <Layers className="h-4 w-4" />
+            </button>
+
+            {menuCamadasAberto && (
+              <div className="w-56 rounded-[12px] border border-linha bg-white p-1.5 shadow-md">
+                {CAMADAS_BASE.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setCamadaAtiva(c.id);
+                      setMenuCamadasAberto(false);
+                    }}
+                    className={`flex w-full cursor-pointer items-center rounded-[8px] px-2.5 py-2 text-left text-xs font-medium ${
+                      camadaAtiva === c.id
+                        ? 'bg-azul text-white'
+                        : 'text-texto hover:bg-nevoa'
+                    }`}
+                  >
+                    {c.nome}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
 
           <div
             ref={containerRef}

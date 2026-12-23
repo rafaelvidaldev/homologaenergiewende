@@ -1,28 +1,15 @@
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
-import {
-  CircleMarker,
-  LayersControl,
-  MapContainer,
-  Marker,
-  Polygon,
-  Polyline,
-  TileLayer,
-  Tooltip,
-} from 'react-leaflet';
+import { useEffect, useRef, useState } from 'react';
+import * as maplibregl from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import { Layers } from 'lucide-react';
 import { formatarNumero } from '@/domain/formatadores';
+import { CORES_DEMARCACAO, type DemarcacaoMapa } from '@/domain/geometria';
 import {
-  CORES_DEMARCACAO,
-  gerarArranjoPlacas,
-  type DemarcacaoMapa,
-} from '@/domain/geometria';
-
-const ICONE_PINO = L.divIcon({
-  className: 'ew-map-pin',
-  html: `<div style="width:18px;height:18px;border-radius:9999px;background:#0B1E6D;border:3px solid #FFC400;box-shadow:0 2px 6px rgba(0,0,0,0.4);"></div>`,
-  iconSize: [18, 18],
-  iconAnchor: [9, 9],
-});
+  CAMADAS_BASE,
+  construirGeoJsonDemarcacoes,
+  criarEstiloMapLibre,
+  type CamadaBaseId,
+} from '@/lib/mapaBase';
 
 interface MiniMapaSateliteProps {
   latitude: number;
@@ -35,154 +22,219 @@ export function MiniMapaSatelite({
   longitude,
   demarcacoes = [],
 }: MiniMapaSateliteProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const markerRef = useRef<maplibregl.Marker | null>(null);
+  const [camadaAtiva, setCamadaAtiva] = useState<CamadaBaseId>('hibrido');
+  const [menuCamadasAberto, setMenuCamadasAberto] = useState(false);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || mapRef.current) return;
+
+    const map = new maplibregl.Map({
+      container: el,
+      style: criarEstiloMapLibre('hibrido'),
+      center: [longitude, latitude],
+      zoom: 18,
+      maxZoom: 22,
+      attributionControl: { compact: true },
+    });
+
+    map.addControl(
+      new maplibregl.NavigationControl({ showCompass: false, showZoom: true }),
+      'top-left',
+    );
+
+    const pinEl = document.createElement('div');
+    pinEl.style.cssText =
+      'width:18px;height:18px;border-radius:9999px;background:#0B1E6D;border:3px solid #FFC400;box-shadow:0 2px 6px rgba(0,0,0,0.45);';
+
+    const marker = new maplibregl.Marker({ element: pinEl })
+      .setLngLat([longitude, latitude])
+      .addTo(map);
+
+    const popup = new maplibregl.Popup({
+      closeButton: false,
+      closeOnClick: false,
+      offset: 12,
+    });
+
+    map.on('load', () => {
+      const geo = construirGeoJsonDemarcacoes(demarcacoes);
+
+      map.addSource('formas-src', { type: 'geojson', data: geo.formas });
+      map.addSource('placas-src', { type: 'geojson', data: geo.placas });
+
+      map.addLayer({
+        id: 'formas-fill',
+        type: 'fill',
+        source: 'formas-src',
+        filter: ['==', ['get', 'tipo'], 'poligono'],
+        paint: {
+          'fill-color': ['get', 'fill'],
+          'fill-opacity': ['get', 'fillOpacity'],
+        },
+      });
+
+      map.addLayer({
+        id: 'formas-outline',
+        type: 'line',
+        source: 'formas-src',
+        filter: ['==', ['get', 'tipo'], 'poligono'],
+        paint: {
+          'line-color': ['get', 'stroke'],
+          'line-width': ['get', 'weight'],
+        },
+      });
+
+      map.addLayer({
+        id: 'placas-fill',
+        type: 'fill',
+        source: 'placas-src',
+        paint: {
+          'fill-color': ['get', 'fill'],
+          'fill-opacity': ['get', 'fillOpacity'],
+        },
+      });
+
+      map.addLayer({
+        id: 'placas-outline',
+        type: 'line',
+        source: 'placas-src',
+        paint: {
+          'line-color': ['get', 'stroke'],
+          'line-width': ['get', 'weight'],
+        },
+      });
+
+      map.addLayer({
+        id: 'formas-line',
+        type: 'line',
+        source: 'formas-src',
+        filter: ['==', ['get', 'tipo'], 'linha'],
+        paint: {
+          'line-color': ['get', 'stroke'],
+          'line-width': ['get', 'weight'],
+        },
+      });
+
+      map.addLayer({
+        id: 'formas-point',
+        type: 'circle',
+        source: 'formas-src',
+        filter: ['==', ['get', 'tipo'], 'ponto'],
+        paint: {
+          'circle-radius': 7,
+          'circle-color': ['get', 'fill'],
+          'circle-stroke-color': ['get', 'stroke'],
+          'circle-stroke-width': ['get', 'weight'],
+          'circle-opacity': 0.9,
+        },
+      });
+
+      const mostrarTooltip = (e: maplibregl.MapLayerMouseEvent) => {
+        const feat = e.features?.[0];
+        const texto = feat?.properties?.tooltip as string | undefined;
+        if (!texto) return;
+        map.getCanvas().style.cursor = 'pointer';
+        popup.setLngLat(e.lngLat).setText(texto).addTo(map);
+      };
+      const esconderTooltip = () => {
+        map.getCanvas().style.cursor = '';
+        popup.remove();
+      };
+
+      for (const layerId of ['formas-fill', 'formas-line', 'formas-point', 'placas-fill']) {
+        map.on('mousemove', layerId, mostrarTooltip);
+        map.on('mouseleave', layerId, esconderTooltip);
+      }
+    });
+
+    const ro = new ResizeObserver(() => {
+      map.resize();
+    });
+    ro.observe(el);
+
+    mapRef.current = map;
+    markerRef.current = marker;
+
+    return () => {
+      ro.disconnect();
+      popup.remove();
+      map.remove();
+      mapRef.current = null;
+      markerRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    markerRef.current?.setLngLat([longitude, latitude]);
+    map.setCenter([longitude, latitude]);
+  }, [latitude, longitude]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    const geo = construirGeoJsonDemarcacoes(demarcacoes);
+    (map.getSource('formas-src') as maplibregl.GeoJSONSource | undefined)?.setData(geo.formas);
+    (map.getSource('placas-src') as maplibregl.GeoJSONSource | undefined)?.setData(geo.placas);
+  }, [demarcacoes]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    for (const c of CAMADAS_BASE) {
+      if (map.getLayer(`base-${c.id}`)) {
+        map.setLayoutProperty(
+          `base-${c.id}`,
+          'visibility',
+          c.id === camadaAtiva ? 'visible' : 'none',
+        );
+      }
+    }
+  }, [camadaAtiva]);
+
   return (
     <div className="no-print mt-3 space-y-2.5">
       <div className="relative z-0 isolate overflow-hidden rounded-[12px] border border-linha">
-        <MapContainer
-          center={[latitude, longitude]}
-          zoom={19}
-          maxZoom={22}
-          scrollWheelZoom
-          className="h-[260px] w-full"
-        >
-          <LayersControl position="topright">
-            <LayersControl.BaseLayer checked name="Híbrido (Satélite + Ruas)">
-              <TileLayer
-                url="https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
-                attribution="Map data &copy; Google"
-                maxNativeZoom={18}
-                maxZoom={22}
-              />
-            </LayersControl.BaseLayer>
-            <LayersControl.BaseLayer name="Satélite puro">
-              <TileLayer
-                url="https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}"
-                attribution="Imagery &copy; Google"
-                maxNativeZoom={18}
-                maxZoom={22}
-              />
-            </LayersControl.BaseLayer>
-            <LayersControl.BaseLayer name="Satélite Esri (Alternativo)">
-              <TileLayer
-                url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-                attribution="Tiles &copy; Esri"
-                maxNativeZoom={18}
-                maxZoom={22}
-              />
-            </LayersControl.BaseLayer>
-            <LayersControl.BaseLayer name="Mapa (Ruas)">
-              <TileLayer
-                url="https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"
-                attribution="Map data &copy; Google"
-                maxNativeZoom={18}
-                maxZoom={22}
-              />
-            </LayersControl.BaseLayer>
-            <LayersControl.BaseLayer name="OpenStreetMap">
-              <TileLayer
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                attribution="&copy; OpenStreetMap contributors"
-                maxNativeZoom={19}
-                maxZoom={22}
-              />
-            </LayersControl.BaseLayer>
-          </LayersControl>
+        <div ref={containerRef} className="h-[260px] w-full" />
 
-          <Marker position={[latitude, longitude]} icon={ICONE_PINO} />
+        <div className="absolute right-2.5 top-2.5 z-10 flex flex-col items-end gap-1.5">
+          <button
+            type="button"
+            onClick={() => setMenuCamadasAberto((prev) => !prev)}
+            aria-label="Selecionar camada do mapa"
+            className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-[10px] border border-linha bg-white/95 text-azul shadow-sm hover:bg-nevoa"
+          >
+            <Layers className="h-4 w-4" />
+          </button>
 
-          {demarcacoes.map((dem) => {
-            const cor = CORES_DEMARCACAO[dem.categoria];
-            const stroke = dem.cor ?? cor.stroke;
-            const fill = dem.cor ?? cor.fill;
-            if (dem.placas && dem.coordenadas.length >= 3) {
-              const centroLat =
-                dem.coordenadas.reduce((s, p) => s + p[0], 0) / dem.coordenadas.length;
-              const centroLng =
-                dem.coordenadas.reduce((s, p) => s + p[1], 0) / dem.coordenadas.length;
-              const arranjo = gerarArranjoPlacas([centroLat, centroLng], dem.placas);
-              return (
-                <Polygon
-                  key={dem.id}
-                  positions={arranjo.contorno}
-                  pathOptions={{
-                    color: '#FFC400',
-                    fillColor: '#0B1E6D',
-                    fillOpacity: 0.2,
-                    weight: 2,
+          {menuCamadasAberto && (
+            <div className="w-52 rounded-[12px] border border-linha bg-white p-1.5 shadow-md">
+              {CAMADAS_BASE.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    setCamadaAtiva(c.id);
+                    setMenuCamadasAberto(false);
                   }}
+                  className={`flex w-full cursor-pointer items-center rounded-[8px] px-2.5 py-2 text-left text-xs font-medium ${
+                    camadaAtiva === c.id
+                      ? 'bg-azul text-white'
+                      : 'text-texto hover:bg-nevoa'
+                  }`}
                 >
-                  <Tooltip sticky>
-                    {dem.rotulo} ({arranjo.totalPlacas} placas ·{' '}
-                    {formatarNumero(arranjo.areaTotalM2, 1)} m²)
-                  </Tooltip>
-                  {arranjo.placas.map((placa, idx) => (
-                    <Polygon
-                      key={`${dem.id}-p-${idx}`}
-                      positions={placa}
-                      pathOptions={{
-                        color: '#93C5FD',
-                        fillColor: '#0B1E6D',
-                        fillOpacity: 0.72,
-                        weight: 1,
-                      }}
-                    />
-                  ))}
-                </Polygon>
-              );
-            }
-            if (dem.tipo === 'poligono' && dem.coordenadas.length >= 3) {
-              return (
-                <Polygon
-                  key={dem.id}
-                  positions={dem.coordenadas}
-                  pathOptions={{
-                    color: stroke,
-                    fillColor: fill,
-                    fillOpacity: 0.3,
-                    weight: 2.5,
-                  }}
-                >
-                  <Tooltip sticky>
-                    {dem.rotulo}
-                    {dem.areaM2 != null ? ` (${formatarNumero(dem.areaM2, 2)} m²)` : ''}
-                  </Tooltip>
-                </Polygon>
-              );
-            }
-            if (dem.tipo === 'linha' && dem.coordenadas.length >= 2) {
-              return (
-                <Polyline
-                  key={dem.id}
-                  positions={dem.coordenadas}
-                  pathOptions={{ color: cor.stroke, weight: 3 }}
-                >
-                  <Tooltip sticky>
-                    {dem.rotulo}
-                    {dem.distanciaM != null ? ` (${formatarNumero(dem.distanciaM, 2)} m)` : ''}
-                  </Tooltip>
-                </Polyline>
-              );
-            }
-            if (dem.tipo === 'ponto' && dem.coordenadas[0]) {
-              return (
-                <CircleMarker
-                  key={dem.id}
-                  center={dem.coordenadas[0]}
-                  radius={7}
-                  pathOptions={{
-                    color: cor.stroke,
-                    fillColor: cor.fill,
-                    fillOpacity: 0.9,
-                    weight: 2,
-                  }}
-                >
-                  <Tooltip>{dem.rotulo}</Tooltip>
-                </CircleMarker>
-              );
-            }
-            return null;
-          })}
-        </MapContainer>
+                  {c.nome}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {demarcacoes.length > 0 && (
