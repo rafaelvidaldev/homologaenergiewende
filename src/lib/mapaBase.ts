@@ -1,5 +1,13 @@
-import type { StyleSpecification } from 'maplibre-gl';
+import Feature from 'ol/Feature';
+import type { Coordinate } from 'ol/coordinate';
+import { LineString, MultiPoint, Point, Polygon } from 'ol/geom';
+import TileLayer from 'ol/layer/Tile';
+import { fromLonLat, toLonLat } from 'ol/proj';
+import OSM from 'ol/source/OSM';
+import XYZ from 'ol/source/XYZ';
+import { Circle as CircleStyle, Fill, Stroke, Style, Text } from 'ol/style';
 import {
+  calcularLados,
   CORES_DEMARCACAO,
   gerarArranjoPlacas,
   type DemarcacaoMapa,
@@ -11,236 +19,302 @@ export type CamadaBaseId = 'hibrido' | 'satelite' | 'esri' | 'ruas' | 'osm';
 export interface CamadaBaseConfig {
   id: CamadaBaseId;
   nome: string;
-  tiles: string[];
-  maxzoom: number;
-  attribution: string;
 }
 
 export const ZOOM_NATIVO_IMAGEM = 18;
 
 export const CAMADAS_BASE: CamadaBaseConfig[] = [
-  {
-    id: 'hibrido',
-    nome: 'Híbrido (Satélite + Ruas)',
-    tiles: [
-      'https://mt0.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
-      'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
-      'https://mt2.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
-      'https://mt3.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
-    ],
-    maxzoom: ZOOM_NATIVO_IMAGEM,
-    attribution: 'Map data &copy; Google',
-  },
-  {
-    id: 'satelite',
-    nome: 'Satélite puro',
-    tiles: [
-      'https://mt0.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
-      'https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
-      'https://mt2.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
-      'https://mt3.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
-    ],
-    maxzoom: ZOOM_NATIVO_IMAGEM,
-    attribution: 'Imagery &copy; Google',
-  },
-  {
-    id: 'esri',
-    nome: 'Satélite Esri (Alternativo)',
-    tiles: [
-      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    ],
-    maxzoom: ZOOM_NATIVO_IMAGEM,
-    attribution: 'Tiles &copy; Esri',
-  },
-  {
-    id: 'ruas',
-    nome: 'Mapa convencional (Ruas)',
-    tiles: [
-      'https://mt0.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
-      'https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
-      'https://mt2.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
-      'https://mt3.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
-    ],
-    maxzoom: ZOOM_NATIVO_IMAGEM,
-    attribution: 'Map data &copy; Google',
-  },
-  {
-    id: 'osm',
-    nome: 'OpenStreetMap',
-    tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-    maxzoom: 19,
-    attribution: '&copy; OpenStreetMap contributors',
-  },
+  { id: 'hibrido', nome: 'Híbrido (Satélite + Ruas)' },
+  { id: 'satelite', nome: 'Satélite puro' },
+  { id: 'esri', nome: 'Satélite Esri (Alternativo)' },
+  { id: 'ruas', nome: 'Mapa convencional (Ruas)' },
+  { id: 'osm', nome: 'OpenStreetMap' },
 ];
 
-export function criarEstiloMapLibre(camadaInicial: CamadaBaseId = 'hibrido'): StyleSpecification {
-  const sources: StyleSpecification['sources'] = {};
-  const layers: StyleSpecification['layers'] = [];
-
-  for (const c of CAMADAS_BASE) {
-    sources[`base-${c.id}`] = {
-      type: 'raster',
-      tiles: c.tiles,
-      tileSize: 256,
-      maxzoom: c.maxzoom,
-      attribution: c.attribution,
-    };
-    layers.push({
-      id: `base-${c.id}`,
-      type: 'raster',
-      source: `base-${c.id}`,
-      layout: {
-        visibility: c.id === camadaInicial ? 'visible' : 'none',
-      },
-    });
-  }
-
+export function criarCamadasBaseOl(
+  camadaInicial: CamadaBaseId = 'hibrido',
+): Record<CamadaBaseId, TileLayer<XYZ | OSM>> {
   return {
-    version: 8,
-    sources,
-    layers,
+    hibrido: new TileLayer({
+      visible: camadaInicial === 'hibrido',
+      source: new XYZ({
+        url: 'https://mt{0-3}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
+        maxZoom: ZOOM_NATIVO_IMAGEM,
+        attributions: '© Google',
+      }),
+    }),
+    satelite: new TileLayer({
+      visible: camadaInicial === 'satelite',
+      source: new XYZ({
+        url: 'https://mt{0-3}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
+        maxZoom: ZOOM_NATIVO_IMAGEM,
+        attributions: '© Google',
+      }),
+    }),
+    esri: new TileLayer({
+      visible: camadaInicial === 'esri',
+      source: new XYZ({
+        url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        maxZoom: ZOOM_NATIVO_IMAGEM,
+        attributions: '© Esri',
+      }),
+    }),
+    ruas: new TileLayer({
+      visible: camadaInicial === 'ruas',
+      source: new XYZ({
+        url: 'https://mt{0-3}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}',
+        maxZoom: ZOOM_NATIVO_IMAGEM,
+        attributions: '© Google',
+      }),
+    }),
+    osm: new TileLayer({
+      visible: camadaInicial === 'osm',
+      source: new OSM({
+        maxZoom: 19,
+      }),
+    }),
   };
 }
 
-export function toLngLat([lat, lng]: [number, number]): [number, number] {
-  return [lng, lat];
+export function latLngParaOl([lat, lng]: [number, number]): Coordinate {
+  return fromLonLat([lng, lat]);
 }
 
-export function fecharAnelLngLat(coords: readonly [number, number][]): [number, number][] {
-  const pts = coords.map((p) => toLngLat(p));
-  if (pts.length > 0) {
-    const primeiro = pts[0]!;
-    const ultimo = pts[pts.length - 1]!;
-    if (primeiro[0] !== ultimo[0] || primeiro[1] !== ultimo[1]) {
-      pts.push([primeiro[0], primeiro[1]]);
-    }
-  }
-  return pts;
+export function olParaLatLng(coord: Coordinate): [number, number] {
+  const [lng, lat] = toLonLat(coord);
+  return [Number((lat ?? 0).toFixed(6)), Number((lng ?? 0).toFixed(6))];
 }
 
-export function construirGeoJsonDemarcacoes(
-  demarcacoes: DemarcacaoMapa[],
-  selecionadaId: string | null = null,
-): {
-  formas: GeoJSON.FeatureCollection;
-  placas: GeoJSON.FeatureCollection;
+function hexParaRgba(hex: string, alpha: number): string {
+  const limpo = hex.replace('#', '');
+  if (limpo.length !== 6) return `rgba(11, 30, 109, ${alpha})`;
+  const r = parseInt(limpo.slice(0, 2), 16);
+  const g = parseInt(limpo.slice(2, 4), 16);
+  const b = parseInt(limpo.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+export function criarEstiloPinoOl(): Style {
+  return new Style({
+    image: new CircleStyle({
+      radius: 10,
+      fill: new Fill({ color: '#0B1E6D' }),
+      stroke: new Stroke({ color: '#FFC400', width: 3 }),
+    }),
+    zIndex: 100,
+  });
+}
+
+export function demarcacoesParaFeaturesOl(demarcacoes: DemarcacaoMapa[]): {
+  formas: Feature[];
+  placas: Feature[];
 } {
-  const formasFeatures: GeoJSON.Feature[] = [];
-  const placasFeatures: GeoJSON.Feature[] = [];
+  const formas: Feature[] = [];
+  const placas: Feature[] = [];
 
   for (const dem of demarcacoes) {
-    const corBase = CORES_DEMARCACAO[dem.categoria];
-    const stroke = dem.cor ?? corBase.stroke;
-    const fill = dem.cor ?? corBase.fill;
-    const sel = dem.id === selecionadaId;
-
     if (dem.placas && dem.coordenadas.length >= 3) {
       const centroLat = dem.coordenadas.reduce((s, p) => s + p[0], 0) / dem.coordenadas.length;
       const centroLng = dem.coordenadas.reduce((s, p) => s + p[1], 0) / dem.coordenadas.length;
       const arranjo = gerarArranjoPlacas([centroLat, centroLng], dem.placas);
-      const tooltip = `${dem.rotulo} (${arranjo.totalPlacas} placas · ${formatarNumero(arranjo.areaTotalM2, 1)} m²)`;
-
-      formasFeatures.push({
-        type: 'Feature',
-        properties: {
-          demId: dem.id,
-          tipo: 'poligono',
-          tooltip,
-          stroke: sel ? '#FFC400' : '#0B1E6D',
-          fill: '#0B1E6D',
-          fillOpacity: sel ? 0.28 : 0.18,
-          weight: sel ? 3 : 2,
-        },
-        geometry: {
-          type: 'Polygon',
-          coordinates: [fecharAnelLngLat(arranjo.contorno)],
-        },
+      const anel = [...arranjo.contorno.map(latLngParaOl), latLngParaOl(arranjo.contorno[0]!)];
+      const f = new Feature({
+        geometry: new Polygon([anel]),
+        demId: dem.id,
+        dem,
+        tooltip: `${dem.rotulo} (${arranjo.totalPlacas} placas · ${formatarNumero(arranjo.areaTotalM2, 1)} m²)`,
       });
+      f.setId(dem.id);
+      formas.push(f);
 
-      for (const placa of arranjo.placas) {
-        placasFeatures.push({
-          type: 'Feature',
-          properties: {
+      for (const placaCoords of arranjo.placas) {
+        const anelPlaca = [...placaCoords.map(latLngParaOl), latLngParaOl(placaCoords[0]!)];
+        placas.push(
+          new Feature({
+            geometry: new Polygon([anelPlaca]),
             demId: dem.id,
-            tooltip,
-            stroke: sel ? '#FFC400' : '#93C5FD',
-            fill: '#0B1E6D',
-            fillOpacity: sel ? 0.88 : 0.72,
-            weight: sel ? 1.5 : 1,
-          },
-          geometry: {
-            type: 'Polygon',
-            coordinates: [fecharAnelLngLat(placa)],
-          },
-        });
+            dem,
+            tooltip: `${dem.rotulo} (${arranjo.totalPlacas} placas)`,
+          }),
+        );
       }
       continue;
     }
 
     if (dem.tipo === 'poligono' && dem.coordenadas.length >= 3) {
-      const tooltip = `${dem.rotulo}${dem.areaM2 != null ? ` (${formatarNumero(dem.areaM2, 2)} m²)` : ''}`;
-      formasFeatures.push({
-        type: 'Feature',
-        properties: {
-          demId: dem.id,
-          tipo: 'poligono',
-          tooltip,
-          stroke,
-          fill,
-          fillOpacity: sel ? 0.36 : 0.24,
-          weight: sel ? 3.5 : 2.5,
-        },
-        geometry: {
-          type: 'Polygon',
-          coordinates: [fecharAnelLngLat(dem.coordenadas)],
-        },
+      const anel = [...dem.coordenadas.map(latLngParaOl), latLngParaOl(dem.coordenadas[0]!)];
+      const f = new Feature({
+        geometry: new Polygon([anel]),
+        demId: dem.id,
+        dem,
+        tooltip: `${dem.rotulo}${dem.areaM2 != null ? ` (${formatarNumero(dem.areaM2, 2)} m²)` : ''}`,
       });
+      f.setId(dem.id);
+      formas.push(f);
       continue;
     }
 
     if (dem.tipo === 'linha' && dem.coordenadas.length >= 2) {
-      const tooltip = `${dem.rotulo}${dem.distanciaM != null ? ` (${formatarNumero(dem.distanciaM, 2)} m)` : ''}`;
-      formasFeatures.push({
-        type: 'Feature',
-        properties: {
-          demId: dem.id,
-          tipo: 'linha',
-          tooltip,
-          stroke,
-          fill,
-          fillOpacity: 1,
-          weight: sel ? 4.5 : 3,
-        },
-        geometry: {
-          type: 'LineString',
-          coordinates: dem.coordenadas.map((p) => toLngLat(p)),
-        },
+      const f = new Feature({
+        geometry: new LineString(dem.coordenadas.map(latLngParaOl)),
+        demId: dem.id,
+        dem,
+        tooltip: `${dem.rotulo}${dem.distanciaM != null ? ` (${formatarNumero(dem.distanciaM, 2)} m)` : ''}`,
       });
+      f.setId(dem.id);
+      formas.push(f);
       continue;
     }
 
     if (dem.tipo === 'ponto' && dem.coordenadas[0]) {
-      formasFeatures.push({
-        type: 'Feature',
-        properties: {
-          demId: dem.id,
-          tipo: 'ponto',
-          tooltip: dem.rotulo,
-          stroke,
-          fill,
-          fillOpacity: 0.9,
-          weight: sel ? 3 : 2,
-        },
-        geometry: {
-          type: 'Point',
-          coordinates: toLngLat(dem.coordenadas[0]),
-        },
+      const f = new Feature({
+        geometry: new Point(latLngParaOl(dem.coordenadas[0])),
+        demId: dem.id,
+        dem,
+        tooltip: dem.rotulo,
       });
+      f.setId(dem.id);
+      formas.push(f);
     }
   }
 
-  return {
-    formas: { type: 'FeatureCollection', features: formasFeatures },
-    placas: { type: 'FeatureCollection', features: placasFeatures },
+  return { formas, placas };
+}
+
+export function criarFuncaoEstiloFormaOl(getSelecionadaId: () => string | null) {
+  return (feature: Feature): Style | Style[] => {
+    const dem = feature.get('dem') as DemarcacaoMapa | undefined;
+    const geom = feature.getGeometry();
+    if (!dem || !geom) {
+      return new Style({
+        fill: new Fill({ color: 'rgba(255, 196, 0, 0.22)' }),
+        stroke: new Stroke({ color: '#0B1E6D', width: 2.5, lineDash: [6, 6] }),
+        image: new CircleStyle({
+          radius: 6,
+          fill: new Fill({ color: '#ffffff' }),
+          stroke: new Stroke({ color: '#0B1E6D', width: 2.5 }),
+        }),
+      });
+    }
+
+    const corBase = CORES_DEMARCACAO[dem.categoria];
+    const stroke = dem.cor ?? corBase.stroke;
+    const fill = dem.cor ?? corBase.fill;
+    const sel = dem.id === getSelecionadaId();
+
+    if (dem.placas) {
+      return new Style({
+        fill: new Fill({ color: hexParaRgba('#0B1E6D', sel ? 0.25 : 0.14) }),
+        stroke: new Stroke({ color: sel ? '#FFC400' : '#0B1E6D', width: sel ? 3 : 2 }),
+      });
+    }
+
+    if (geom instanceof Polygon) {
+      const styles: Style[] = [
+        new Style({
+          fill: new Fill({ color: hexParaRgba(fill, sel ? 0.34 : 0.22) }),
+          stroke: new Stroke({ color: stroke, width: sel ? 3.5 : 2.5 }),
+        }),
+      ];
+
+      if (sel) {
+        const ring = geom.getCoordinates()[0] ?? [];
+        const vertices = ring.length > 1 ? ring.slice(0, -1) : ring;
+        if (vertices.length > 0) {
+          styles.push(
+            new Style({
+              geometry: new MultiPoint(vertices),
+              image: new CircleStyle({
+                radius: 6.5,
+                fill: new Fill({ color: '#ffffff' }),
+                stroke: new Stroke({ color: '#0B1E6D', width: 2.5 }),
+              }),
+              zIndex: 40,
+            }),
+          );
+        }
+
+        const latLngs = vertices.map(olParaLatLng);
+        for (const lado of calcularLados(latLngs, true)) {
+          styles.push(
+            new Style({
+              geometry: new Point(latLngParaOl(lado.meio)),
+              text: new Text({
+                text: `${formatarNumero(lado.metros, 1)} m`,
+                font: '700 11px "Plus Jakarta Sans", system-ui, sans-serif',
+                fill: new Fill({ color: '#0B1E6D' }),
+                backgroundFill: new Fill({ color: 'rgba(255, 255, 255, 0.94)' }),
+                backgroundStroke: new Stroke({ color: '#C9D0DE', width: 1 }),
+                padding: [2, 5, 2, 5],
+                offsetY: -12,
+              }),
+              zIndex: 50,
+            }),
+          );
+        }
+      }
+
+      return styles;
+    }
+
+    if (geom instanceof LineString) {
+      const styles: Style[] = [
+        new Style({
+          stroke: new Stroke({ color: stroke, width: sel ? 4.5 : 3 }),
+        }),
+      ];
+      if (sel) {
+        const pts = geom.getCoordinates();
+        styles.push(
+          new Style({
+            geometry: new MultiPoint(pts),
+            image: new CircleStyle({
+              radius: 6,
+              fill: new Fill({ color: '#ffffff' }),
+              stroke: new Stroke({ color: '#0B1E6D', width: 2.5 }),
+            }),
+            zIndex: 40,
+          }),
+        );
+        const latLngs = pts.map(olParaLatLng);
+        for (const lado of calcularLados(latLngs, false)) {
+          styles.push(
+            new Style({
+              geometry: new Point(latLngParaOl(lado.meio)),
+              text: new Text({
+                text: `${formatarNumero(lado.metros, 1)} m`,
+                font: '700 11px "Plus Jakarta Sans", system-ui, sans-serif',
+                fill: new Fill({ color: '#0B1E6D' }),
+                backgroundFill: new Fill({ color: 'rgba(255, 255, 255, 0.94)' }),
+                backgroundStroke: new Stroke({ color: '#C9D0DE', width: 1 }),
+                padding: [2, 5, 2, 5],
+                offsetY: -12,
+              }),
+              zIndex: 50,
+            }),
+          );
+        }
+      }
+      return styles;
+    }
+
+    return new Style({
+      image: new CircleStyle({
+        radius: sel ? 9 : 7,
+        fill: new Fill({ color: fill }),
+        stroke: new Stroke({ color: stroke, width: sel ? 3 : 2 }),
+      }),
+    });
+  };
+}
+
+export function criarFuncaoEstiloPlacaOl(getSelecionadaId: () => string | null) {
+  return (feature: Feature): Style => {
+    const demId = feature.get('demId') as string | undefined;
+    const sel = demId != null && demId === getSelecionadaId();
+    return new Style({
+      fill: new Fill({ color: hexParaRgba('#0B1E6D', sel ? 0.85 : 0.72) }),
+      stroke: new Stroke({ color: sel ? '#FFC400' : '#93C5FD', width: sel ? 1.5 : 1 }),
+    });
   };
 }

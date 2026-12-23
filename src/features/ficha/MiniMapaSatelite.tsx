@@ -1,13 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import * as maplibregl from 'maplibre-gl';
-import 'maplibre-gl/dist/maplibre-gl.css';
+import Feature from 'ol/Feature';
+import OlMap from 'ol/Map';
+import View from 'ol/View';
+import { defaults as defaultControls } from 'ol/control';
+import { Point } from 'ol/geom';
+import VectorLayer from 'ol/layer/Vector';
+import VectorSource from 'ol/source/Vector';
+import 'ol/ol.css';
 import { Layers } from 'lucide-react';
 import { formatarNumero } from '@/domain/formatadores';
 import { CORES_DEMARCACAO, type DemarcacaoMapa } from '@/domain/geometria';
 import {
   CAMADAS_BASE,
-  construirGeoJsonDemarcacoes,
-  criarEstiloMapLibre,
+  criarCamadasBaseOl,
+  criarEstiloPinoOl,
+  criarFuncaoEstiloFormaOl,
+  criarFuncaoEstiloPlacaOl,
+  demarcacoesParaFeaturesOl,
+  latLngParaOl,
   type CamadaBaseId,
 } from '@/lib/mapaBase';
 
@@ -23,179 +33,124 @@ export function MiniMapaSatelite({
   demarcacoes = [],
 }: MiniMapaSateliteProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
-  const markerRef = useRef<maplibregl.Marker | null>(null);
+  const mapRef = useRef<OlMap | null>(null);
+  const baseLayersRef = useRef<ReturnType<typeof criarCamadasBaseOl> | null>(null);
+  const formasSourceRef = useRef<VectorSource | null>(null);
+  const placasSourceRef = useRef<VectorSource | null>(null);
+  const pinoFeatureRef = useRef<Feature<Point> | null>(null);
+
   const [camadaAtiva, setCamadaAtiva] = useState<CamadaBaseId>('hibrido');
   const [menuCamadasAberto, setMenuCamadasAberto] = useState(false);
+  const [tooltipTexto, setTooltipTexto] = useState<string | null>(null);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el || mapRef.current) return;
 
-    const map = new maplibregl.Map({
-      container: el,
-      style: criarEstiloMapLibre('hibrido'),
-      center: [longitude, latitude],
-      zoom: 18,
-      maxZoom: 22,
-      attributionControl: { compact: true },
+    const baseLayers = criarCamadasBaseOl('hibrido');
+    const formasSource = new VectorSource();
+    const placasSource = new VectorSource();
+    const pinoSource = new VectorSource();
+
+    const pino = new Feature({
+      geometry: new Point(latLngParaOl([latitude, longitude])),
+    });
+    pino.setStyle(criarEstiloPinoOl());
+    pinoSource.addFeature(pino);
+
+    const formasLayer = new VectorLayer({
+      source: formasSource,
+      style: (f) => criarFuncaoEstiloFormaOl(() => null)(f as Feature),
+    });
+    const placasLayer = new VectorLayer({
+      source: placasSource,
+      style: (f) => criarFuncaoEstiloPlacaOl(() => null)(f as Feature),
+    });
+    const pinoLayer = new VectorLayer({
+      source: pinoSource,
+      zIndex: 50,
     });
 
-    map.addControl(
-      new maplibregl.NavigationControl({ showCompass: false, showZoom: true }),
-      'top-left',
-    );
-
-    const pinEl = document.createElement('div');
-    pinEl.style.cssText =
-      'width:18px;height:18px;border-radius:9999px;background:#0B1E6D;border:3px solid #FFC400;box-shadow:0 2px 6px rgba(0,0,0,0.45);';
-
-    const marker = new maplibregl.Marker({ element: pinEl })
-      .setLngLat([longitude, latitude])
-      .addTo(map);
-
-    const popup = new maplibregl.Popup({
-      closeButton: false,
-      closeOnClick: false,
-      offset: 12,
+    const map = new OlMap({
+      target: el,
+      layers: [
+        baseLayers.hibrido,
+        baseLayers.satelite,
+        baseLayers.esri,
+        baseLayers.ruas,
+        baseLayers.osm,
+        formasLayer,
+        placasLayer,
+        pinoLayer,
+      ],
+      view: new View({
+        center: latLngParaOl([latitude, longitude]),
+        zoom: 18,
+        maxZoom: 22,
+      }),
+      controls: defaultControls({ attribution: true, rotate: false, zoom: true }),
     });
 
-    map.on('style.load', () => {
-      if (map.getSource('formas-src')) return;
-      const geo = construirGeoJsonDemarcacoes(demarcacoes);
-
-      map.addSource('formas-src', { type: 'geojson', data: geo.formas });
-      map.addSource('placas-src', { type: 'geojson', data: geo.placas });
-
-      map.addLayer({
-        id: 'formas-fill',
-        type: 'fill',
-        source: 'formas-src',
-        filter: ['==', ['get', 'tipo'], 'poligono'],
-        paint: {
-          'fill-color': ['get', 'fill'],
-          'fill-opacity': ['get', 'fillOpacity'],
-        },
+    map.on('pointermove', (e) => {
+      if (e.dragging) return;
+      let texto: string | null = null;
+      map.forEachFeatureAtPixel(e.pixel, (f) => {
+        const t = f.get('tooltip') as string | undefined;
+        if (t) {
+          texto = t;
+          return true;
+        }
+        return false;
       });
-
-      map.addLayer({
-        id: 'formas-outline',
-        type: 'line',
-        source: 'formas-src',
-        filter: ['==', ['get', 'tipo'], 'poligono'],
-        paint: {
-          'line-color': ['get', 'stroke'],
-          'line-width': ['get', 'weight'],
-        },
-      });
-
-      map.addLayer({
-        id: 'placas-fill',
-        type: 'fill',
-        source: 'placas-src',
-        paint: {
-          'fill-color': ['get', 'fill'],
-          'fill-opacity': ['get', 'fillOpacity'],
-        },
-      });
-
-      map.addLayer({
-        id: 'placas-outline',
-        type: 'line',
-        source: 'placas-src',
-        paint: {
-          'line-color': ['get', 'stroke'],
-          'line-width': ['get', 'weight'],
-        },
-      });
-
-      map.addLayer({
-        id: 'formas-line',
-        type: 'line',
-        source: 'formas-src',
-        filter: ['==', ['get', 'tipo'], 'linha'],
-        paint: {
-          'line-color': ['get', 'stroke'],
-          'line-width': ['get', 'weight'],
-        },
-      });
-
-      map.addLayer({
-        id: 'formas-point',
-        type: 'circle',
-        source: 'formas-src',
-        filter: ['==', ['get', 'tipo'], 'ponto'],
-        paint: {
-          'circle-radius': 7,
-          'circle-color': ['get', 'fill'],
-          'circle-stroke-color': ['get', 'stroke'],
-          'circle-stroke-width': ['get', 'weight'],
-          'circle-opacity': 0.9,
-        },
-      });
-
-      const mostrarTooltip = (e: maplibregl.MapLayerMouseEvent) => {
-        const feat = e.features?.[0];
-        const texto = feat?.properties?.tooltip as string | undefined;
-        if (!texto) return;
-        map.getCanvas().style.cursor = 'pointer';
-        popup.setLngLat(e.lngLat).setText(texto).addTo(map);
-      };
-      const esconderTooltip = () => {
-        map.getCanvas().style.cursor = '';
-        popup.remove();
-      };
-
-      for (const layerId of ['formas-fill', 'formas-line', 'formas-point', 'placas-fill']) {
-        map.on('mousemove', layerId, mostrarTooltip);
-        map.on('mouseleave', layerId, esconderTooltip);
-      }
+      setTooltipTexto(texto);
+      const targetEl = map.getTargetElement();
+      if (targetEl) targetEl.style.cursor = texto ? 'pointer' : '';
     });
 
     const ro = new ResizeObserver(() => {
-      map.resize();
+      map.updateSize();
     });
     ro.observe(el);
 
+    baseLayersRef.current = baseLayers;
+    formasSourceRef.current = formasSource;
+    placasSourceRef.current = placasSource;
+    pinoFeatureRef.current = pino;
     mapRef.current = map;
-    markerRef.current = marker;
 
     return () => {
       ro.disconnect();
-      popup.remove();
-      map.remove();
+      map.setTarget(undefined);
       mapRef.current = null;
-      markerRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-    markerRef.current?.setLngLat([longitude, latitude]);
-    map.setCenter([longitude, latitude]);
+    const pino = pinoFeatureRef.current;
+    if (!map || !pino) return;
+    const coord = latLngParaOl([latitude, longitude]);
+    pino.getGeometry()?.setCoordinates(coord);
+    map.getView().setCenter(coord);
   }, [latitude, longitude]);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
-    const geo = construirGeoJsonDemarcacoes(demarcacoes);
-    (map.getSource('formas-src') as maplibregl.GeoJSONSource | undefined)?.setData(geo.formas);
-    (map.getSource('placas-src') as maplibregl.GeoJSONSource | undefined)?.setData(geo.placas);
+    const formasSource = formasSourceRef.current;
+    const placasSource = placasSourceRef.current;
+    if (!formasSource || !placasSource) return;
+    const { formas, placas } = demarcacoesParaFeaturesOl(demarcacoes);
+    formasSource.clear();
+    placasSource.clear();
+    formasSource.addFeatures(formas);
+    placasSource.addFeatures(placas);
   }, [demarcacoes]);
 
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
+    const base = baseLayersRef.current;
+    if (!base) return;
     for (const c of CAMADAS_BASE) {
-      if (map.getLayer(`base-${c.id}`)) {
-        map.setLayoutProperty(
-          `base-${c.id}`,
-          'visibility',
-          c.id === camadaAtiva ? 'visible' : 'none',
-        );
-      }
+      base[c.id].setVisible(c.id === camadaAtiva);
     }
   }, [camadaAtiva]);
 
@@ -203,6 +158,12 @@ export function MiniMapaSatelite({
     <div className="no-print mt-3 space-y-2.5">
       <div className="relative z-0 isolate overflow-hidden rounded-[12px] border border-linha">
         <div ref={containerRef} className="h-[260px] w-full" />
+
+        {tooltipTexto && (
+          <div className="pointer-events-none absolute bottom-2.5 left-2.5 z-10 rounded-[8px] border border-linha bg-white/95 px-2.5 py-1 text-xs font-semibold text-azul shadow-sm">
+            {tooltipTexto}
+          </div>
+        )}
 
         <div className="absolute right-2.5 top-2.5 z-10 flex flex-col items-end gap-1.5">
           <button
