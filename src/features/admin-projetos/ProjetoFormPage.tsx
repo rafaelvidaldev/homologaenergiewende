@@ -105,6 +105,7 @@ import { LayoutAdmin } from '@/components/ui/Layout';
 import { AbasDeslizantes, BotaoSegurarConfirmar } from '@/components/ui/MicroInteracoes';
 import { Modal } from '@/components/ui/Modal';
 import { SeloDestaque, SeloStatus } from '@/components/ui/Selo';
+import { StepperHomologacao } from '@/components/ui/StepperHomologacao';
 import { EquipamentoForm } from '@/features/admin-equipamentos/EquipamentoForm';
 import { SecaoPendencias } from '@/features/pendencias/SecaoPendencias';
 import { ComboboxEquipamento } from './ComboboxEquipamento';
@@ -1450,48 +1451,111 @@ export function ProjetoFormPage() {
           </div>
         </div>
 
-        {/* Navegação rápida entre etapas (pontas com máscara em scroll horizontal) */}
-        <nav
-          aria-label="Seções do cadastro"
-          className="no-print ew-scroll-mask flex gap-1.5 overflow-x-auto px-2 pb-1"
-        >
-          {SECOES_NAVEGACAO.map((sec) => {
-            const faltam = progressoPorSecao[sec.id];
-            const ehObrigatoria = sec.id !== 'secao-anexos' && sec.id !== 'secao-recado';
-            const textoStatus = ehObrigatoria
-              ? faltam === 0
-                ? 'completa'
-                : faltam === 1
-                  ? 'falta 1'
-                  : `faltam ${faltam}`
-              : sec.id === 'secao-anexos'
-                ? `${faltam}/4`
-                : 'opcional';
-            return (
-              <button
-                key={sec.id}
-                type="button"
-                onClick={() => rolarAteCampo(sec.id)}
-                className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-[10px] border px-3 py-1.5 text-xs font-semibold transition-colors hover:border-azul hover:bg-white ${
-                  ehObrigatoria && faltam === 0
-                    ? 'border-azul/30 bg-azul/5 text-azul'
-                    : 'border-linha bg-nevoa text-azul'
-                }`}
-              >
-                <span>{sec.label}</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                    ehObrigatoria && faltam > 0
-                      ? 'bg-sol-claro text-texto'
-                      : 'bg-white text-azul/80'
-                  }`}
-                >
-                  {textoStatus}
-                </span>
-              </button>
-            );
-          })}
-        </nav>
+        {/* Grade 3 colunas em telas grandes: etapas à esquerda, formulário no centro, resumo à direita */}
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[230px_minmax(0,1fr)_300px] xl:items-start">
+          {/* Coluna esquerda: etapas do cadastro sem rolagem horizontal nem corte */}
+          <aside className="no-print xl:sticky xl:top-20">
+            <nav
+              aria-label="Seções do cadastro"
+              className="grid grid-cols-2 gap-1.5 rounded-[16px] border border-linha bg-white p-3 sm:grid-cols-4 xl:grid-cols-1"
+            >
+              <p className="col-span-full hidden px-1 pb-1 text-xs font-bold uppercase tracking-wide text-texto/65 xl:block">
+                Etapas do cadastro
+              </p>
+              {SECOES_NAVEGACAO.map((sec) => {
+                const faltam = progressoPorSecao[sec.id];
+                const ehObrigatoria = sec.id !== 'secao-anexos' && sec.id !== 'secao-recado';
+                const textoStatus = ehObrigatoria
+                  ? faltam === 0
+                    ? 'completa'
+                    : faltam === 1
+                      ? 'falta 1'
+                      : `faltam ${faltam}`
+                  : sec.id === 'secao-anexos'
+                    ? `${faltam}/4`
+                    : 'opcional';
+                return (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    onClick={() => rolarAteCampo(sec.id)}
+                    className={`flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-1.5 rounded-[10px] border px-2.5 py-1.5 text-left text-xs font-semibold transition-colors hover:border-azul hover:bg-white sm:min-h-[38px] ${
+                      ehObrigatoria && faltam === 0
+                        ? 'border-emerald-300 bg-emerald-50/70 text-emerald-950'
+                        : 'border-linha bg-nevoa text-azul'
+                    }`}
+                  >
+                    <span className="truncate">{sec.label}</span>
+                    <span
+                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[11px] font-bold ${
+                        ehObrigatoria && faltam > 0
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-white text-azul/85'
+                      }`}
+                    >
+                      {textoStatus}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+
+          {/* Coluna central: situação/pendências/histórico no topo (se enviado) + formulário */}
+          <div className="min-w-0 space-y-6">
+            {projetoJaEnviado && detalhe && (
+              <div className="space-y-4">
+                <StepperHomologacao
+                  status={detalhe.projeto.status}
+                  statusAnteriorPendencia={detalhe.projeto.status_antes_pendencia}
+                  historico={detalhe.historico}
+                  enviadoEm={detalhe.projeto.enviado_em}
+                  etapaInicioEm={detalhe.projeto.etapa_inicio_em}
+                  etapaResponsavel={detalhe.projeto.etapa_responsavel}
+                  pendenciasAbertas={
+                    (detalhe.pendencias ?? []).filter(
+                      (p) => p.situacao === 'aberta' || p.situacao === 'respondida',
+                    ).length
+                  }
+                />
+
+                <SecaoPendencias
+                  projeto={detalhe.projeto}
+                  pendencias={detalhe.pendencias ?? []}
+                  anexos={detalhe.anexos}
+                />
+
+                {detalhe.historico.length > 0 && (
+                  <Bloco
+                    titulo="Histórico recente"
+                    subtitulo="Últimas movimentações deste projeto."
+                  >
+                    <ol className="space-y-2">
+                      {detalhe.historico.slice(0, 4).map((h) => {
+                        const info = classificarItemHistorico(h);
+                        return (
+                          <li
+                            key={h.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-linha bg-nevoa/50 px-3 py-2 text-xs"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <span className="font-semibold text-azul">{info.titulo}</span>
+                              {h.comentario && (
+                                <span className="ml-2 text-texto/80">— {h.comentario}</span>
+                              )}
+                            </div>
+                            <span className="text-texto/65">
+                              {h.autor_nome || (h.autor_papel === 'engenheiro' ? 'Engenheiro' : 'Admin')} ·{' '}
+                              {formatarDataHora(h.created_at)}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </Bloco>
+                )}
+              </div>
+            )}
 
         {/* Lista de pendências de validação ao tentar enviar */}
         {errosEnvio.length > 0 && (
@@ -2531,14 +2595,16 @@ export function ProjetoFormPage() {
           />
         </Bloco>
 
-        {/* Status, histórico e ações extras (apenas na edição) */}
+        {/* Status, histórico completo e ações extras (apenas na edição) */}
         {ehEdicaoServidor && detalhe && (
           <>
-            <SecaoPendencias
-              projeto={detalhe.projeto}
-              pendencias={detalhe.pendencias ?? []}
-              anexos={detalhe.anexos}
-            />
+            {!projetoJaEnviado && (
+              <SecaoPendencias
+                projeto={detalhe.projeto}
+                pendencias={detalhe.pendencias ?? []}
+                anexos={detalhe.anexos}
+              />
+            )}
             <SecaoLinkCliente projeto={detalhe.projeto} />
             <Bloco titulo="Status e histórico da homologação" fundo="nevoa">
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
@@ -2774,6 +2840,74 @@ export function ProjetoFormPage() {
           </Bloco>
           </>
         )}
+          </div>
+
+          {/* Coluna direita (sticky no desktop): resumo do que falta e potências */}
+          <aside className="no-print space-y-4 xl:sticky xl:top-20">
+            <div className="rounded-[16px] border border-linha bg-white p-4">
+              <h2 className="text-sm font-bold text-azul">Resumo do envio</h2>
+              <p className="mt-1 text-xs text-texto/70">
+                Campos obrigatórios por etapa para liberar o envio ao engenheiro.
+              </p>
+              <ul className="mt-3 space-y-1.5 text-xs">
+                {SECOES_NAVEGACAO.filter(
+                  (s) => s.id !== 'secao-anexos' && s.id !== 'secao-recado',
+                ).map((sec) => {
+                  const faltam = progressoPorSecao[sec.id];
+                  return (
+                    <li key={`res-${sec.id}`}>
+                      <button
+                        type="button"
+                        onClick={() => rolarAteCampo(sec.id)}
+                        className="flex w-full cursor-pointer items-center justify-between rounded-[10px] border border-linha/80 bg-nevoa/60 px-2.5 py-2 text-left hover:border-azul"
+                      >
+                        <span className="font-semibold text-texto">{sec.label}</span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 font-bold ${
+                            faltam === 0
+                              ? 'bg-emerald-100 text-emerald-900'
+                              : 'bg-amber-100 text-amber-900'
+                          }`}
+                        >
+                          {faltam === 0 ? 'Completa' : `Faltam ${faltam}`}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              <div className="mt-4 grid grid-cols-2 gap-2 border-t border-linha/70 pt-3">
+                <div className="rounded-[10px] bg-nevoa p-2.5">
+                  <p className="text-xs text-texto/70">Módulos</p>
+                  <p className="text-sm font-bold text-azul">
+                    {formatarNumero(resumoPotencias.potenciaModulosKwp, 2)} kWp
+                  </p>
+                </div>
+                <div className="rounded-[10px] bg-nevoa p-2.5">
+                  <p className="text-xs text-texto/70">Inversores</p>
+                  <p className="text-sm font-bold text-azul">
+                    {formatarNumero(resumoPotencias.potenciaInversoresKw, 2)} kW
+                  </p>
+                </div>
+                <div className="rounded-[10px] bg-nevoa p-2.5">
+                  <p className="text-xs text-texto/70">Relação CC/CA</p>
+                  <p className="text-sm font-bold text-azul">
+                    {resumoPotencias.relacaoCcCa != null
+                      ? formatarNumero(resumoPotencias.relacaoCcCa, 2)
+                      : '—'}
+                  </p>
+                </div>
+                <div className="rounded-[10px] bg-nevoa p-2.5">
+                  <p className="text-xs text-texto/70">Baterias</p>
+                  <p className="text-sm font-bold text-azul">
+                    {formatarNumero(resumoPotencias.capacidadeBateriasKwh, 2)} kWh
+                  </p>
+                </div>
+              </div>
+            </div>
+          </aside>
+        </div>
       </div>
 
       {/* Rodapé fixo com indicador discreto + ações claramente diferenciadas */}

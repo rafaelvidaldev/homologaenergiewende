@@ -1,3 +1,15 @@
+import type { ComponentType } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ClipboardCheck,
+  FileCheck2,
+  FileEdit,
+  Search,
+  Send,
+  XCircle,
+  Zap,
+} from 'lucide-react';
 import { LABEL_STATUS_HOMOLOGACAO } from '@/domain/formatadores';
 import type { StatusHomologacao } from '@/domain/types';
 
@@ -6,28 +18,61 @@ interface SeloStatusProps {
   className?: string;
 }
 
+const CONFIG_STATUS: Record<
+  StatusHomologacao,
+  {
+    classes: string;
+    icone: ComponentType<{ className?: string }>;
+  }
+> = {
+  rascunho: {
+    classes: 'bg-nevoa text-texto border border-linha',
+    icone: FileEdit,
+  },
+  enviado: {
+    classes: 'bg-sky-50 text-sky-900 border border-sky-200',
+    icone: Send,
+  },
+  em_analise: {
+    classes: 'bg-blue-50 text-azul border border-blue-200',
+    icone: Search,
+  },
+  pendencia: {
+    classes: 'bg-amber-50 text-amber-900 font-bold border border-amber-300',
+    icone: AlertTriangle,
+  },
+  protocolado: {
+    classes: 'bg-indigo-50 text-indigo-900 border border-indigo-200',
+    icone: FileCheck2,
+  },
+  aprovado: {
+    classes: 'bg-emerald-50 text-emerald-900 border border-emerald-300',
+    icone: CheckCircle2,
+  },
+  vistoria: {
+    classes: 'bg-cyan-50 text-cyan-900 border border-cyan-200',
+    icone: ClipboardCheck,
+  },
+  ligado: {
+    classes: 'bg-emerald-700 text-white border border-emerald-700',
+    icone: Zap,
+  },
+  cancelado: {
+    classes: 'bg-linha/60 text-texto/75 border border-linha',
+    icone: XCircle,
+  },
+};
+
 export function SeloStatus({ status, className = '' }: SeloStatusProps) {
   const label = LABEL_STATUS_HOMOLOGACAO[status];
-
-  const estiloPorStatus: Record<StatusHomologacao, string> = {
-    rascunho: 'bg-nevoa text-texto border border-linha',
-    enviado: 'bg-sol-claro text-texto border border-sol/50',
-    em_analise: 'bg-white text-azul border border-azul',
-    pendencia: 'bg-sol-claro text-texto font-bold border border-sol',
-    protocolado: 'bg-azul/10 text-azul border border-azul/20',
-    aprovado: 'bg-azul/10 text-azul border border-azul/20',
-    vistoria: 'bg-azul/10 text-azul border border-azul/20',
-    ligado: 'bg-azul text-white border border-azul',
-    cancelado: 'bg-linha text-texto/65 border border-linha',
-  };
-
-  const temPontoSol = status === 'enviado' || status === 'pendencia';
+  const cfg = CONFIG_STATUS[status];
+  const Icone = cfg.icone;
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${estiloPorStatus[status]} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap ${cfg.classes} ${className}`}
     >
-      {temPontoSol && <span className="h-2 w-2 rounded-full bg-sol" aria-hidden="true" />}
+      <Icone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       {label}
     </span>
   );
@@ -35,21 +80,24 @@ export function SeloStatus({ status, className = '' }: SeloStatusProps) {
 
 interface SeloDestaqueProps {
   texto: string;
-  variante?: 'novo' | 'atualizado' | 'neutro';
+  variante?: 'novo' | 'atualizado' | 'neutro' | 'erro';
 }
 
 export function SeloDestaque({ texto, variante = 'novo' }: SeloDestaqueProps) {
   const estilos = {
-    novo: 'bg-sol-claro text-texto border border-sol',
-    atualizado: 'bg-azul/10 text-azul border border-azul/30',
+    novo: 'bg-amber-50 text-amber-900 border border-amber-300',
+    atualizado: 'bg-blue-50 text-azul border border-blue-200',
     neutro: 'bg-nevoa text-texto border border-linha',
+    erro: 'bg-red-50 text-red-800 border border-red-300',
   };
 
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap ${estilos[variante]}`}
     >
-      {variante === 'novo' && <span className="h-2 w-2 rounded-full bg-sol" aria-hidden="true" />}
+      {variante === 'novo' && (
+        <AlertTriangle className="h-3 w-3 shrink-0 text-amber-700" aria-hidden="true" />
+      )}
       {texto}
     </span>
   );

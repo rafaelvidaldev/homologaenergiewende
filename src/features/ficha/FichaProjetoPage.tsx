@@ -80,6 +80,7 @@ import { LayoutEngenheiro } from '@/components/ui/Layout';
 import { BotaoIma, BotaoProgresso } from '@/components/ui/MicroInteracoes';
 import { Modal } from '@/components/ui/Modal';
 import { SeloDestaque, SeloStatus } from '@/components/ui/Selo';
+import { StepperHomologacao } from '@/components/ui/StepperHomologacao';
 import { useAuth } from '@/features/auth/AuthContext';
 import type { ProgressoZip } from './baixarTudo';
 import { CampoCopiavel, CelulaCopiavel } from './CampoCopiavel';
@@ -697,6 +698,23 @@ export function FichaProjetoPage() {
             </div>
           </div>
         )}
+
+        {/* Passo a passo visual da homologação */}
+        <div className="no-print">
+          <StepperHomologacao
+            status={projeto.status}
+            statusAnteriorPendencia={projeto.status_antes_pendencia}
+            historico={detalhe.historico}
+            enviadoEm={projeto.enviado_em}
+            etapaInicioEm={projeto.etapa_inicio_em}
+            etapaResponsavel={projeto.etapa_responsavel}
+            pendenciasAbertas={
+              (detalhe.pendencias ?? []).filter(
+                (p) => p.situacao === 'aberta' || p.situacao === 'respondida',
+              ).length
+            }
+          />
+        </div>
 
         {/* Notificação de alterações pós-envio para o engenheiro */}
         {revisoesNaoVistas.length > 0 && (

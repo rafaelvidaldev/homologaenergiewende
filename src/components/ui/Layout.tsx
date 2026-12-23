@@ -19,7 +19,7 @@ export function LayoutAdmin({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col bg-white text-texto">
       <header className="no-print sticky top-0 z-40 border-b border-linha bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
           <div className="flex items-center gap-4">
             <Link to="/admin" className="flex items-center">
               <img
@@ -111,7 +111,7 @@ export function LayoutAdmin({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+      <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
         <TermoUsoModal />
         {children}
       </main>
@@ -133,7 +133,7 @@ export function LayoutEngenheiro({ children }: { children: ReactNode }) {
   return (
     <div className="flex min-h-dvh flex-col bg-white text-texto">
       <header className="no-print sticky top-0 z-40 border-b border-linha bg-white">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
+        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
           <Link to="/painel" className="flex items-center gap-3">
             <img
               src="/logo-energiewende.png"
@@ -163,7 +163,7 @@ export function LayoutEngenheiro({ children }: { children: ReactNode }) {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">
+      <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
         <TermoUsoModal />
         {children}
       </main>
