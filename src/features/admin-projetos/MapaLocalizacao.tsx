@@ -15,9 +15,11 @@ import {
 } from 'react-leaflet';
 import {
   Check,
+  Compass,
   Copy,
   Crosshair,
   ExternalLink,
+  Grid2x2,
   Magnet,
   MapPin,
   Maximize2,
@@ -36,15 +38,21 @@ import { toast } from 'sonner';
 import { extrairCoordenadasDeTexto } from '@/domain/coordenadas';
 import { formatarCoordenada, formatarNumero } from '@/domain/formatadores';
 import {
+  calcularAnguloMaiorAresta,
   calcularAreaMetrosQuadrados,
+  calcularCentroide,
   calcularDistanciaMetros,
   calcularLados,
   CORES_DEMARCACAO,
   criarRetanguloDeDoisPontos,
   duplicarDemarcacao,
   encontrarVerticeProximo,
+  gerarArranjoPlacas,
+  inserirVerticeEmAresta,
   rotacionarPontos,
+  transladarPontos,
   type CategoriaDemarcacao,
+  type ConfigArranjoPlacas,
   type DemarcacaoMapa,
   type TipoDemarcacao,
 } from '@/domain/geometria';
@@ -64,22 +72,48 @@ const ZOOM_NATIVO_IMAGEM = 18;
 
 const PALETA_CORES_AREA = ['#0B1E6D', '#FFC400', '#15803D', '#7C3AED', '#EA580C', '#0284C7'];
 
+const PRESETS_PLACA: { label: string; larguraM: number; alturaM: number }[] = [
+  { label: '550–620 Wp (1,13 × 2,28 m)', larguraM: 1.13, alturaM: 2.28 },
+  { label: '450 Wp (1,13 × 1,76 m)', larguraM: 1.13, alturaM: 1.76 },
+  { label: '700 Wp (1,30 × 2,38 m)', larguraM: 1.3, alturaM: 2.38 },
+];
+
 const ICONE_PINO = L.divIcon({
   className: 'ew-map-pin',
-  html: `<div style="width:20px;height:20px;border-radius:9999px;background:#0B1E6D;border:3px solid #FFC400;box-shadow:0 2px 6px rgba(0,0,0,0.4);"></div>`,
-  iconSize: [20, 20],
-  iconAnchor: [10, 10],
+  html: `<div style="width:22px;height:22px;border-radius:9999px;background:#0B1E6D;border:3px solid #FFC400;box-shadow:0 2px 8px rgba(0,0,0,0.45);cursor:grab;"></div>`,
+  iconSize: [22, 22],
+  iconAnchor: [11, 11],
 });
 
-const ICONE_VERTICE = L.divIcon({
-  className: 'ew-map-vertex',
-  html: `<div style="width:14px;height:14px;border-radius:9999px;background:#FFC400;border:2.5px solid #0B1E6D;box-shadow:0 1px 4px rgba(0,0,0,0.35);"></div>`,
-  iconSize: [14, 14],
-  iconAnchor: [7, 7],
+function criarIconeVertice(selecionado: boolean) {
+  const bg = selecionado ? '#FFC400' : '#ffffff';
+  const border = '#0B1E6D';
+  const size = selecionado ? 16 : 14;
+  return L.divIcon({
+    className: 'ew-map-vertex',
+    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${bg};border:3px solid ${border};box-shadow:0 1px 5px rgba(0,0,0,0.4);cursor:grab;"></div>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+  });
+}
+
+const ICONE_MEIO_ARESTA = L.divIcon({
+  className: 'ew-map-midpoint',
+  html: `<div style="width:12px;height:12px;border-radius:9999px;background:rgba(255,255,255,0.9);border:2px dashed #0B1E6D;box-shadow:0 1px 3px rgba(0,0,0,0.25);cursor:pointer;"></div>`,
+  iconSize: [12, 12],
+  iconAnchor: [6, 6],
+});
+
+const ICONE_MOVER_CENTRO = L.divIcon({
+  className: 'ew-map-move-center',
+  html: `<div style="width:24px;height:24px;border-radius:9999px;background:#0B1E6D;color:#FFC400;border:2px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.45);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;cursor:move;">✥</div>`,
+  iconSize: [24, 24],
+  iconAnchor: [12, 12],
 });
 
 type ModoMapa =
   | 'marcador'
+  | 'placas'
   | 'poligono_modulos'
   | 'retangulo_modulos'
   | 'poligono_terreno'
@@ -102,6 +136,7 @@ function ControladorMapa({
   modo,
   telaCheia,
   onZoomChange,
+  onMouseMoveMapa,
   onClickMapa,
 }: {
   latitude: number | null;
@@ -109,6 +144,7 @@ function ControladorMapa({
   modo: ModoMapa;
   telaCheia: boolean;
   onZoomChange: (zoom: number) => void;
+  onMouseMoveMapa: (latlng: [number, number]) => void;
   onClickMapa: (latlng: [number, number]) => void;
 }) {
   const map = useMap();
@@ -121,6 +157,11 @@ function ControladorMapa({
   }, [telaCheia, map]);
 
   useEffect(() => {
+    const container = map.getContainer();
+    container.style.cursor = modo === 'marcador' ? '' : 'crosshair';
+  }, [modo, map]);
+
+  useEffect(() => {
     if (latitude != null && longitude != null && modo === 'marcador') {
       map.setView([latitude, longitude], Math.max(map.getZoom(), 18), { animate: true });
     }
@@ -130,6 +171,9 @@ function ControladorMapa({
     click(e) {
       onClickMapa([Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6))]);
     },
+    mousemove(e) {
+      onMouseMoveMapa([Number(e.latlng.lat.toFixed(6)), Number(e.latlng.lng.toFixed(6))]);
+    },
     zoomend() {
       onZoomChange(map.getZoom());
     },
@@ -138,7 +182,7 @@ function ControladorMapa({
   return null;
 }
 
-function obterMetaModo(modo: Exclude<ModoMapa, 'marcador'>): {
+function obterMetaModo(modo: Exclude<ModoMapa, 'marcador' | 'placas'>): {
   tipo: TipoDemarcacao;
   categoria: CategoriaDemarcacao;
   rotuloPadrao: string;
@@ -158,20 +202,22 @@ function obterMetaModo(modo: Exclude<ModoMapa, 'marcador'>): {
   return { tipo: 'ponto', categoria: 'outro', rotuloPadrao: 'Ponto de referência' };
 }
 
-function instrucaoModo(modo: ModoMapa, qtdVertices: number): string {
+function instrucaoModo(modo: ModoMapa, qtdVertices: number, configPlacas: ConfigArranjoPlacas): string {
   switch (modo) {
     case 'marcador':
-      return 'Clique ou arraste o pino azul para marcar o local da instalação.';
+      return 'Clique no mapa para posicionar o pino, ou clique em qualquer área desenhada para editar vértices, mover e girar.';
+    case 'placas':
+      return `Adicionar placas (${configPlacas.linhas}×${configPlacas.colunas} = ${configPlacas.linhas * configPlacas.colunas} placas): clique no telhado para posicionar o arranjo.`;
     case 'retangulo_modulos':
       return qtdVertices === 0
-        ? 'Retângulo: clique no primeiro canto da área dos módulos.'
-        : 'Retângulo: clique no canto oposto para fechar o retângulo.';
+        ? 'Retângulo: clique no 1º canto da área.'
+        : 'Retângulo: mova o cursor e clique no canto oposto para fechar.';
     case 'poligono_modulos':
     case 'poligono_terreno':
     case 'poligono_instalacao':
-      return `Polígono: toque no mapa para adicionar vértices (${qtdVertices} marcado${qtdVertices === 1 ? '' : 's'}) e clique em Concluir.`;
+      return `Polígono: clique para marcar vértices (${qtdVertices} marcado${qtdVertices === 1 ? '' : 's'}). Enter ou "Concluir" para fechar.`;
     case 'linha':
-      return `Régua: marque 2 ou mais pontos (${qtdVertices} marcado${qtdVertices === 1 ? '' : 's'}) e clique em Concluir.`;
+      return `Régua: marque 2 ou mais pontos (${qtdVertices} marcado${qtdVertices === 1 ? '' : 's'}) e clique em "Concluir".`;
     case 'ponto':
       return 'Ponto: clique no mapa para adicionar um ponto de referência.';
   }
@@ -190,13 +236,26 @@ export function MapaLocalizacao({
   const [ferramentasAbertas, setFerramentasAbertas] = useState(demarcacoes.length > 0);
   const [modo, setModo] = useState<ModoMapa>('marcador');
   const [verticesAtuais, setVerticesAtuais] = useState<[number, number][]>([]);
+  const [cursorMapa, setCursorMapa] = useState<[number, number] | null>(null);
   const [selecionadaId, setSelecionadaId] = useState<string | null>(null);
+  const [verticeSelecionadoIdx, setVerticeSelecionadoIdx] = useState<number | null>(null);
+  const [previewCoordsEdicao, setPreviewCoordsEdicao] = useState<[number, number][] | null>(null);
   const [snapAtivo, setSnapAtivo] = useState(true);
   const [telaCheia, setTelaCheia] = useState(false);
   const [zoomAtual, setZoomAtual] = useState(latitude != null ? 18 : 14);
   const [historicoUndo, setHistoricoUndo] = useState<DemarcacaoMapa[][]>([]);
   const [historicoRedo, setHistoricoRedo] = useState<DemarcacaoMapa[][]>([]);
   const [copiadoBtn, setCopiadoBtn] = useState<string | null>(null);
+
+  const [configPlacas, setConfigPlacas] = useState<ConfigArranjoPlacas>({
+    linhas: 2,
+    colunas: 6,
+    larguraM: 1.13,
+    alturaM: 2.28,
+    espacamentoM: 0.02,
+    anguloGraus: 0,
+    orientacao: 'retrato',
+  });
 
   const posicao = useMemo<[number, number] | null>(() => {
     if (latitude != null && longitude != null) return [latitude, longitude];
@@ -207,6 +266,11 @@ export function MapaLocalizacao({
     if (latitude == null || longitude == null) return null;
     return converterLatLngParaUtm(latitude, longitude);
   }, [latitude, longitude]);
+
+  const selecionada = useMemo(
+    () => demarcacoes.find((d) => d.id === selecionadaId) ?? null,
+    [demarcacoes, selecionadaId],
+  );
 
   const aplicarDemarcacoesComHistorico = useCallback(
     (novas: DemarcacaoMapa[]) => {
@@ -233,26 +297,129 @@ export function MapaLocalizacao({
     onChangeDemarcacoes(proximo);
   }, [demarcacoes, historicoRedo, onChangeDemarcacoes]);
 
+  const resolverPontoComSnap = useCallback(
+    (latlng: [number, number], ignorarId?: string): [number, number] => {
+      if (!snapAtivo) return latlng;
+      const toleranciaM = Math.max(0.8, 12 / Math.pow(2, Math.max(0, zoomAtual - 16)));
+      const proximo = encontrarVerticeProximo(latlng, demarcacoes, toleranciaM, ignorarId);
+      return proximo ?? latlng;
+    },
+    [snapAtivo, zoomAtual, demarcacoes],
+  );
+
+  const concluirDesenho = useCallback(() => {
+    if (
+      modo === 'marcador' ||
+      modo === 'ponto' ||
+      modo === 'retangulo_modulos' ||
+      modo === 'placas'
+    ) {
+      return;
+    }
+    const meta = obterMetaModo(modo);
+
+    if (meta.tipo === 'poligono' && verticesAtuais.length < 3) {
+      toast.error('Marque pelo menos 3 pontos no mapa para fechar a área.');
+      return;
+    }
+    if (meta.tipo === 'linha' && verticesAtuais.length < 2) {
+      toast.error('Marque pelo menos 2 pontos no mapa para medir a distância.');
+      return;
+    }
+
+    const nova: DemarcacaoMapa = {
+      id: crypto.randomUUID(),
+      tipo: meta.tipo,
+      categoria: meta.categoria,
+      rotulo: `${meta.rotuloPadrao} ${demarcacoes.length + 1}`,
+      coordenadas: verticesAtuais,
+      areaM2: meta.tipo === 'poligono' ? calcularAreaMetrosQuadrados(verticesAtuais) : undefined,
+      distanciaM: meta.tipo === 'linha' ? calcularDistanciaMetros(verticesAtuais) : undefined,
+    };
+
+    aplicarDemarcacoesComHistorico([...demarcacoes, nova]);
+    setVerticesAtuais([]);
+    setSelecionadaId(nova.id);
+    setVerticeSelecionadoIdx(null);
+    setModo('marcador');
+    toast.success('Demarcação salva no projeto.');
+  }, [modo, verticesAtuais, demarcacoes, aplicarDemarcacoesComHistorico]);
+
+  const removerVerticeDemarcacao = useCallback(
+    (demId: string, indice: number) => {
+      const alvo = demarcacoes.find((d) => d.id === demId);
+      if (!alvo || alvo.placas) return;
+      const min = alvo.tipo === 'poligono' ? 3 : 2;
+      if (alvo.coordenadas.length <= min) {
+        toast.error(`Mínimo de ${min} vértices para este tipo de demarcação.`);
+        return;
+      }
+      const coords = alvo.coordenadas.filter((_, idx) => idx !== indice);
+      aplicarDemarcacoesComHistorico(
+        demarcacoes.map((d) =>
+          d.id === demId
+            ? {
+                ...d,
+                coordenadas: coords,
+                areaM2: d.tipo === 'poligono' ? calcularAreaMetrosQuadrados(coords) : undefined,
+                distanciaM: d.tipo === 'linha' ? calcularDistanciaMetros(coords) : undefined,
+              }
+            : d,
+        ),
+      );
+      setVerticeSelecionadoIdx(null);
+    },
+    [demarcacoes, aplicarDemarcacoesComHistorico],
+  );
+
   useEffect(() => {
-    if (!ferramentasAbertas) return;
+    if (!ferramentasAbertas && !telaCheia) return;
     const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (e.shiftKey) {
-          refazerDemarcacao();
-        } else {
-          desfazerDemarcacao();
-        }
+        if (e.shiftKey) refazerDemarcacao();
+        else desfazerDemarcacao();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         refazerDemarcacao();
-      } else if (e.key === 'Escape' && telaCheia) {
-        setTelaCheia(false);
+      } else if (e.key === 'Enter' && modo !== 'marcador') {
+        e.preventDefault();
+        concluirDesenho();
+      } else if (e.key === 'Escape') {
+        if (modo !== 'marcador') {
+          setVerticesAtuais([]);
+          setModo('marcador');
+        } else if (selecionadaId) {
+          setSelecionadaId(null);
+          setVerticeSelecionadoIdx(null);
+        } else if (telaCheia) {
+          setTelaCheia(false);
+        }
+      } else if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        selecionadaId &&
+        verticeSelecionadoIdx != null
+      ) {
+        e.preventDefault();
+        removerVerticeDemarcacao(selecionadaId, verticeSelecionadoIdx);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [ferramentasAbertas, desfazerDemarcacao, refazerDemarcacao, telaCheia]);
+  }, [
+    ferramentasAbertas,
+    telaCheia,
+    desfazerDemarcacao,
+    refazerDemarcacao,
+    concluirDesenho,
+    modo,
+    selecionadaId,
+    verticeSelecionadoIdx,
+    removerVerticeDemarcacao,
+  ]);
 
   async function copiarComFeedback(chave: string, texto: string) {
     try {
@@ -302,13 +469,6 @@ export function MapaLocalizacao({
     }
   }
 
-  function resolverPontoComSnap(latlng: [number, number], ignorarId?: string): [number, number] {
-    if (!snapAtivo) return latlng;
-    const toleranciaM = Math.max(0.8, 12 / Math.pow(2, Math.max(0, zoomAtual - 16)));
-    const proximo = encontrarVerticeProximo(latlng, demarcacoes, toleranciaM, ignorarId);
-    return proximo ?? latlng;
-  }
-
   function handleClickMapa(latlngRaw: [number, number]) {
     if (modo === 'marcador') {
       onChange({ latitude: latlngRaw[0], longitude: latlngRaw[1] });
@@ -316,6 +476,25 @@ export function MapaLocalizacao({
     }
 
     const latlng = resolverPontoComSnap(latlngRaw);
+
+    if (modo === 'placas') {
+      const arranjo = gerarArranjoPlacas(latlng, configPlacas);
+      const nova: DemarcacaoMapa = {
+        id: crypto.randomUUID(),
+        tipo: 'poligono',
+        categoria: 'area_modulos',
+        rotulo: `Arranjo ${arranjo.totalPlacas} placas`,
+        coordenadas: arranjo.contorno,
+        areaM2: arranjo.areaTotalM2,
+        placas: { ...configPlacas },
+      };
+      aplicarDemarcacoesComHistorico([...demarcacoes, nova]);
+      setSelecionadaId(nova.id);
+      setVerticeSelecionadoIdx(null);
+      setModo('marcador');
+      toast.success(`${arranjo.totalPlacas} placas adicionadas ao mapa.`);
+      return;
+    }
 
     if (modo === 'ponto') {
       const meta = obterMetaModo('ponto');
@@ -350,42 +529,13 @@ export function MapaLocalizacao({
       aplicarDemarcacoesComHistorico([...demarcacoes, nova]);
       setVerticesAtuais([]);
       setSelecionadaId(nova.id);
+      setVerticeSelecionadoIdx(null);
       setModo('marcador');
       toast.success('Retângulo salvo no projeto.');
       return;
     }
 
     setVerticesAtuais((prev) => [...prev, latlng]);
-  }
-
-  function concluirDesenho() {
-    if (modo === 'marcador' || modo === 'ponto' || modo === 'retangulo_modulos') return;
-    const meta = obterMetaModo(modo);
-
-    if (meta.tipo === 'poligono' && verticesAtuais.length < 3) {
-      toast.error('Marque pelo menos 3 pontos no mapa para fechar a área.');
-      return;
-    }
-    if (meta.tipo === 'linha' && verticesAtuais.length < 2) {
-      toast.error('Marque pelo menos 2 pontos no mapa para medir a distância.');
-      return;
-    }
-
-    const nova: DemarcacaoMapa = {
-      id: crypto.randomUUID(),
-      tipo: meta.tipo,
-      categoria: meta.categoria,
-      rotulo: `${meta.rotuloPadrao} ${demarcacoes.length + 1}`,
-      coordenadas: verticesAtuais,
-      areaM2: meta.tipo === 'poligono' ? calcularAreaMetrosQuadrados(verticesAtuais) : undefined,
-      distanciaM: meta.tipo === 'linha' ? calcularDistanciaMetros(verticesAtuais) : undefined,
-    };
-
-    aplicarDemarcacoesComHistorico([...demarcacoes, nova]);
-    setVerticesAtuais([]);
-    setSelecionadaId(nova.id);
-    setModo('marcador');
-    toast.success('Demarcação salva no projeto.');
   }
 
   function cancelarDesenho() {
@@ -409,36 +559,73 @@ export function MapaLocalizacao({
         distanciaM: d.tipo === 'linha' ? calcularDistanciaMetros(coords) : undefined,
       };
     });
+    setPreviewCoordsEdicao(null);
     aplicarDemarcacoesComHistorico(novas);
   }
 
-  function removerVerticeDemarcacao(demId: string, indice: number) {
+  function moverDemarcacaoParaCentro(demId: string, novoCentro: [number, number]) {
     const alvo = demarcacoes.find((d) => d.id === demId);
     if (!alvo) return;
-    const min = alvo.tipo === 'poligono' ? 3 : 2;
-    if (alvo.coordenadas.length <= min) {
-      toast.error(`Mínimo de ${min} vértices para este tipo de demarcação.`);
+    const centroAtual = calcularCentroide(alvo.coordenadas);
+    const dLat = novoCentro[0] - centroAtual[0];
+    const dLng = novoCentro[1] - centroAtual[1];
+    const coords = transladarPontos(alvo.coordenadas, dLat, dLng);
+    setPreviewCoordsEdicao(null);
+    aplicarDemarcacoesComHistorico(
+      demarcacoes.map((d) => (d.id === demId ? { ...d, coordenadas: coords } : d)),
+    );
+  }
+
+  function atualizarPlacasSelecionada(demId: string, parcial: Partial<ConfigArranjoPlacas>) {
+    aplicarDemarcacoesComHistorico(
+      demarcacoes.map((d) => {
+        if (d.id !== demId || !d.placas) return d;
+        const novaCfg = { ...d.placas, ...parcial };
+        const centro = calcularCentroide(d.coordenadas);
+        const arranjo = gerarArranjoPlacas(centro, novaCfg);
+        return {
+          ...d,
+          rotulo: `Arranjo ${arranjo.totalPlacas} placas`,
+          coordenadas: arranjo.contorno,
+          areaM2: arranjo.areaTotalM2,
+          placas: novaCfg,
+        };
+      }),
+    );
+  }
+
+  function alinharAoTelhado() {
+    const telhado = demarcacoes.find(
+      (d) => d.tipo === 'poligono' && !d.placas && d.coordenadas.length >= 3,
+    );
+    if (!telhado) {
+      toast.info('Desenhe primeiro um polígono de telhado ou área para alinhar automaticamente.');
       return;
     }
-    const coords = alvo.coordenadas.filter((_, idx) => idx !== indice);
-    aplicarDemarcacoesComHistorico(
-      demarcacoes.map((d) =>
-        d.id === demId
-          ? {
-              ...d,
-              coordenadas: coords,
-              areaM2: d.tipo === 'poligono' ? calcularAreaMetrosQuadrados(coords) : undefined,
-              distanciaM: d.tipo === 'linha' ? calcularDistanciaMetros(coords) : undefined,
-            }
-          : d,
-      ),
-    );
+    const ang = calcularAnguloMaiorAresta(telhado.coordenadas);
+    if (selecionada?.placas) {
+      atualizarPlacasSelecionada(selecionada.id, { anguloGraus: ang });
+    } else {
+      setConfigPlacas((prev) => ({ ...prev, anguloGraus: ang }));
+    }
+    toast.success(`Ângulo alinhado com o telhado (${ang}°).`);
   }
 
   function girarDemarcacao(demId: string, graus: number) {
     aplicarDemarcacoesComHistorico(
       demarcacoes.map((d) => {
         if (d.id !== demId) return d;
+        if (d.placas) {
+          const novaCfg = { ...d.placas, anguloGraus: d.placas.anguloGraus + graus };
+          const centro = calcularCentroide(d.coordenadas);
+          const arranjo = gerarArranjoPlacas(centro, novaCfg);
+          return {
+            ...d,
+            coordenadas: arranjo.contorno,
+            areaM2: arranjo.areaTotalM2,
+            placas: novaCfg,
+          };
+        }
         const coords = rotacionarPontos(d.coordenadas, graus);
         return {
           ...d,
@@ -454,6 +641,7 @@ export function MapaLocalizacao({
     const copia = duplicarDemarcacao(dem, crypto.randomUUID());
     aplicarDemarcacoesComHistorico([...demarcacoes, copia]);
     setSelecionadaId(copia.id);
+    setVerticeSelecionadoIdx(null);
     toast.success('Demarcação duplicada.');
   }
 
@@ -465,7 +653,10 @@ export function MapaLocalizacao({
 
   function removerDemarcacao(idDem: string) {
     if (!window.confirm('Remover esta demarcação do mapa?')) return;
-    if (selecionadaId === idDem) setSelecionadaId(null);
+    if (selecionadaId === idDem) {
+      setSelecionadaId(null);
+      setVerticeSelecionadoIdx(null);
+    }
     aplicarDemarcacoesComHistorico(demarcacoes.filter((d) => d.id !== idDem));
   }
 
@@ -482,24 +673,41 @@ export function MapaLocalizacao({
   const ehPoligonoDesenho =
     modo === 'poligono_modulos' || modo === 'poligono_terreno' || modo === 'poligono_instalacao';
 
+  // Pontos ao vivo incluindo o cursor para prévia em tempo real ("rubber-band")
+  const verticesComCursor = useMemo(() => {
+    if (!cursorMapa || verticesAtuais.length === 0) return verticesAtuais;
+    if (modo === 'retangulo_modulos' && verticesAtuais.length === 1) {
+      return criarRetanguloDeDoisPontos(verticesAtuais[0]!, cursorMapa);
+    }
+    if (ehPoligonoDesenho || modo === 'linha') {
+      return [...verticesAtuais, cursorMapa];
+    }
+    return verticesAtuais;
+  }, [cursorMapa, verticesAtuais, modo, ehPoligonoDesenho]);
+
   const areaPreview =
-    ehPoligonoDesenho && verticesAtuais.length >= 3
-      ? calcularAreaMetrosQuadrados(verticesAtuais)
+    (ehPoligonoDesenho || modo === 'retangulo_modulos') && verticesComCursor.length >= 3
+      ? calcularAreaMetrosQuadrados(verticesComCursor)
       : null;
   const distPreview =
-    modo === 'linha' && verticesAtuais.length >= 2
-      ? calcularDistanciaMetros(verticesAtuais)
+    modo === 'linha' && verticesComCursor.length >= 2
+      ? calcularDistanciaMetros(verticesComCursor)
       : null;
 
   const ladosPreview = useMemo(() => {
-    if (verticesAtuais.length < 2) return [];
-    return calcularLados(verticesAtuais, ehPoligonoDesenho && verticesAtuais.length >= 3);
-  }, [verticesAtuais, ehPoligonoDesenho]);
+    if (verticesComCursor.length < 2) return [];
+    return calcularLados(
+      verticesComCursor,
+      (ehPoligonoDesenho || modo === 'retangulo_modulos') && verticesComCursor.length >= 3,
+    );
+  }, [verticesComCursor, ehPoligonoDesenho, modo]);
 
-  const selecionada = useMemo(
-    () => demarcacoes.find((d) => d.id === selecionadaId) ?? null,
-    [demarcacoes, selecionadaId],
-  );
+  const placasPreview = useMemo(() => {
+    if (modo !== 'placas' || !cursorMapa) return null;
+    return gerarArranjoPlacas(cursorMapa, configPlacas);
+  }, [modo, cursorMapa, configPlacas]);
+
+  const cfgPlacasAtiva = selecionada?.placas ?? configPlacas;
 
   return (
     <div id="coordenadas" className="space-y-4">
@@ -542,8 +750,8 @@ export function MapaLocalizacao({
             variante="contorno"
             onClick={() => setFerramentasAbertas((prev) => !prev)}
           >
-            <Pentagon className="h-4 w-4" />
-            {ferramentasAbertas ? 'Ocultar demarcações' : 'Demarcar telhado / terreno'}
+            <Grid2x2 className="h-4 w-4" />
+            {ferramentasAbertas ? 'Ocultar ferramentas' : 'Desenhar / Adicionar placas'}
           </Botao>
           <Botao
             type="button"
@@ -552,12 +760,12 @@ export function MapaLocalizacao({
             aria-label={telaCheia ? 'Sair da tela cheia do mapa' : 'Abrir mapa em tela cheia'}
           >
             {telaCheia ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
-            <span className="sm:inline">{telaCheia ? 'Fechar tela cheia' : 'Tela cheia'}</span>
+            <span>{telaCheia ? 'Fechar tela cheia' : 'Tela cheia'}</span>
           </Botao>
         </div>
       </div>
 
-      {/* Wrapper que suporta modo normal e tela cheia sem pulo de página */}
+      {/* Wrapper normal ou tela cheia */}
       <div
         className={
           telaCheia
@@ -567,7 +775,7 @@ export function MapaLocalizacao({
       >
         {telaCheia && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-linha pb-2">
-            <p className="text-sm font-bold text-azul">Mapa de localização e demarcação</p>
+            <p className="text-sm font-bold text-azul">Editor de mapa e arranjo fotovoltaico</p>
             <Botao type="button" tamanho="sm" onClick={() => setTelaCheia(false)}>
               <Minimize2 className="h-4 w-4" />
               Concluir tela cheia
@@ -575,17 +783,17 @@ export function MapaLocalizacao({
           </div>
         )}
 
-        {/* Barra de desenho e edição sobre o mapa */}
+        {/* Barra de desenho, placas e edição CAD */}
         {(ferramentasAbertas || telaCheia) && (
-          <div className="space-y-2.5 rounded-[12px] border border-linha bg-nevoa p-3">
+          <div className="space-y-2.5 rounded-[14px] border border-linha bg-nevoa p-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
-                  { id: 'marcador' as ModoMapa, label: 'Mover pino', icon: MapPin },
-                  { id: 'retangulo_modulos' as ModoMapa, label: 'Retângulo módulos', icon: Square },
-                  { id: 'poligono_modulos' as ModoMapa, label: 'Polígono módulos', icon: Pentagon },
+                  { id: 'marcador' as ModoMapa, label: 'Selecionar / Pino', icon: MapPin },
+                  { id: 'placas' as ModoMapa, label: 'Adicionar placas', icon: Grid2x2 },
+                  { id: 'retangulo_modulos' as ModoMapa, label: 'Retângulo', icon: Square },
+                  { id: 'poligono_modulos' as ModoMapa, label: 'Polígono telhado', icon: Pentagon },
                   { id: 'poligono_terreno' as ModoMapa, label: 'Terreno', icon: Pentagon },
-                  { id: 'poligono_instalacao' as ModoMapa, label: 'Outra área', icon: Pentagon },
                   { id: 'linha' as ModoMapa, label: 'Medir (m)', icon: Ruler },
                   { id: 'ponto' as ModoMapa, label: 'Ponto', icon: MapPin },
                 ]
@@ -596,8 +804,12 @@ export function MapaLocalizacao({
                   onClick={() => {
                     setModo(m);
                     setVerticesAtuais([]);
+                    if (m !== 'marcador') {
+                      setSelecionadaId(null);
+                      setVerticeSelecionadoIdx(null);
+                    }
                   }}
-                  className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-[10px] border px-3 text-xs font-semibold transition-colors sm:min-h-[36px] ${
+                  className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-[10px] border px-3 text-xs font-semibold transition-colors active:scale-[0.97] sm:min-h-[36px] ${
                     modo === m
                       ? 'border-azul bg-azul text-white'
                       : 'border-linha bg-white text-texto hover:bg-nevoa'
@@ -619,7 +831,7 @@ export function MapaLocalizacao({
                 }`}
               >
                 <Magnet className="h-3.5 w-3.5" />
-                Encaixe: {snapAtivo ? 'Ativo' : 'Desligado'}
+                Encaixe: {snapAtivo ? 'On' : 'Off'}
               </button>
 
               <button
@@ -644,10 +856,140 @@ export function MapaLocalizacao({
               </button>
             </div>
 
+            {/* Configurador do Arranjo de Placas (visível no modo 'placas' ou ao editar arranjo) */}
+            {(modo === 'placas' || selecionada?.placas) && (
+              <div className="space-y-2.5 rounded-[12px] border border-azul/30 bg-white p-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-azul">
+                    Configuração das placas fotovoltaicas ({cfgPlacasAtiva.linhas * cfgPlacasAtiva.colunas}{' '}
+                    placas ·{' '}
+                    {formatarNumero(
+                      cfgPlacasAtiva.linhas *
+                        cfgPlacasAtiva.colunas *
+                        cfgPlacasAtiva.larguraM *
+                        cfgPlacasAtiva.alturaM,
+                      1,
+                    )}{' '}
+                    m²)
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PRESETS_PLACA.map((pr) => (
+                      <button
+                        key={pr.label}
+                        type="button"
+                        onClick={() => {
+                          if (selecionada?.placas) {
+                            atualizarPlacasSelecionada(selecionada.id, {
+                              larguraM: pr.larguraM,
+                              alturaM: pr.alturaM,
+                            });
+                          } else {
+                            setConfigPlacas((prev) => ({
+                              ...prev,
+                              larguraM: pr.larguraM,
+                              alturaM: pr.alturaM,
+                            }));
+                          }
+                        }}
+                        className={`cursor-pointer rounded-[8px] border px-2 py-1 text-[11px] font-semibold ${
+                          cfgPlacasAtiva.larguraM === pr.larguraM &&
+                          cfgPlacasAtiva.alturaM === pr.alturaM
+                            ? 'border-azul bg-nevoa text-azul'
+                            : 'border-linha bg-white text-texto/75'
+                        }`}
+                      >
+                        {pr.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+                  <label className="flex flex-col gap-1">
+                    <span className="font-semibold text-texto/75">Linhas (fileiras)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={cfgPlacasAtiva.linhas}
+                      onChange={(e) => {
+                        const val = Math.max(1, Math.min(30, Number(e.target.value) || 1));
+                        if (selecionada?.placas) atualizarPlacasSelecionada(selecionada.id, { linhas: val });
+                        else setConfigPlacas((prev) => ({ ...prev, linhas: val }));
+                      }}
+                      className="min-h-[38px] rounded-[8px] border border-linha px-2.5 text-sm font-semibold text-texto"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="font-semibold text-texto/75">Colunas (por fileira)</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={50}
+                      value={cfgPlacasAtiva.colunas}
+                      onChange={(e) => {
+                        const val = Math.max(1, Math.min(50, Number(e.target.value) || 1));
+                        if (selecionada?.placas) atualizarPlacasSelecionada(selecionada.id, { colunas: val });
+                        else setConfigPlacas((prev) => ({ ...prev, colunas: val }));
+                      }}
+                      className="min-h-[38px] rounded-[8px] border border-linha px-2.5 text-sm font-semibold text-texto"
+                    />
+                  </label>
+                  <label className="flex flex-col gap-1">
+                    <span className="font-semibold text-texto/75">Orientação</span>
+                    <select
+                      value={cfgPlacasAtiva.orientacao}
+                      onChange={(e) => {
+                        const orientacao = e.target.value as 'retrato' | 'paisagem';
+                        if (selecionada?.placas) atualizarPlacasSelecionada(selecionada.id, { orientacao });
+                        else setConfigPlacas((prev) => ({ ...prev, orientacao }));
+                      }}
+                      className="min-h-[38px] rounded-[8px] border border-linha bg-white px-2 text-sm font-semibold text-texto"
+                    >
+                      <option value="retrato">Retrato (vertical)</option>
+                      <option value="paisagem">Paisagem (deitada)</option>
+                    </select>
+                  </label>
+                  <label className="flex flex-col gap-1 sm:col-span-2">
+                    <span className="font-semibold text-texto/75">
+                      Ângulo ({cfgPlacasAtiva.anguloGraus}°)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="range"
+                        min={-180}
+                        max={180}
+                        step={1}
+                        value={cfgPlacasAtiva.anguloGraus}
+                        onChange={(e) => {
+                          const anguloGraus = Number(e.target.value);
+                          if (selecionada?.placas) {
+                            atualizarPlacasSelecionada(selecionada.id, { anguloGraus });
+                          } else {
+                            setConfigPlacas((prev) => ({ ...prev, anguloGraus }));
+                          }
+                        }}
+                        className="flex-1 accent-azul"
+                      />
+                      <Botao
+                        type="button"
+                        variante="secundario"
+                        tamanho="sm"
+                        onClick={alinharAoTelhado}
+                      >
+                        <Compass className="h-3.5 w-3.5" />
+                        Alinhar ao telhado
+                      </Botao>
+                    </div>
+                  </label>
+                </div>
+              </div>
+            )}
+
             {/* Barra de instrução ativa + Concluir / Cancelar */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-azul/20 bg-white px-3 py-2 text-xs">
               <span className="text-texto">
-                {instrucaoModo(modo, verticesAtuais.length)}
+                {instrucaoModo(modo, verticesAtuais.length, configPlacas)}
                 {areaPreview != null && (
                   <strong className="ml-2 text-azul">
                     Área: {formatarNumero(areaPreview, 2)} m²
@@ -662,7 +1004,7 @@ export function MapaLocalizacao({
 
               {modo !== 'marcador' && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {modo !== 'ponto' && modo !== 'retangulo_modulos' && (
+                  {modo !== 'ponto' && modo !== 'retangulo_modulos' && modo !== 'placas' && (
                     <>
                       <Botao
                         type="button"
@@ -688,16 +1030,29 @@ export function MapaLocalizacao({
               )}
             </div>
 
-            {/* Controles da demarcação selecionada (girar, duplicar, cor) */}
+            {/* Controles da demarcação selecionada (arrastar centro, vértice, girar, duplicar, cor) */}
             {selecionada && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-azul/30 bg-white px-3 py-2 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-bold text-azul">Selecionada: {selecionada.rotulo}</span>
-                  <span className="text-texto/70">
-                    (Arraste os vértices amarelos ou clique neles para remover)
+                  <span className="text-texto/75">
+                    {selecionada.placas
+                      ? 'Arraste o ícone central ✥ para mover o arranjo.'
+                      : 'Arraste vértices, clique nos pontos tracejados (+) para adicionar ou clique direito para excluir.'}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
+                  {verticeSelecionadoIdx != null && !selecionada.placas && (
+                    <Botao
+                      type="button"
+                      variante="perigo"
+                      tamanho="sm"
+                      onClick={() => removerVerticeDemarcacao(selecionada.id, verticeSelecionadoIdx)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Excluir vértice #{verticeSelecionadoIdx + 1}
+                    </Botao>
+                  )}
                   {selecionada.tipo === 'poligono' && (
                     <>
                       <Botao
@@ -729,20 +1084,22 @@ export function MapaLocalizacao({
                     <Copy className="h-3.5 w-3.5" />
                     Duplicar
                   </Botao>
-                  <div className="flex items-center gap-1 pl-1">
-                    {PALETA_CORES_AREA.map((c) => (
-                      <button
-                        key={c}
-                        type="button"
-                        aria-label={`Cor ${c}`}
-                        onClick={() => alterarCorDemarcacao(selecionada.id, c)}
-                        className={`h-6 w-6 cursor-pointer rounded-full border-2 ${
-                          selecionada.cor === c ? 'border-texto scale-110' : 'border-white'
-                        }`}
-                        style={{ backgroundColor: c }}
-                      />
-                    ))}
-                  </div>
+                  {!selecionada.placas && (
+                    <div className="flex items-center gap-1 pl-1">
+                      {PALETA_CORES_AREA.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          aria-label={`Cor ${c}`}
+                          onClick={() => alterarCorDemarcacao(selecionada.id, c)}
+                          className={`h-6 w-6 cursor-pointer rounded-full border-2 ${
+                            selecionada.cor === c ? 'scale-110 border-texto' : 'border-white'
+                          }`}
+                          style={{ backgroundColor: c }}
+                        />
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -756,7 +1113,7 @@ export function MapaLocalizacao({
           }`}
         >
           {zoomAtual > ZOOM_NATIVO_IMAGEM && (
-            <div className="pointer-events-none absolute bottom-3 left-3 z-[400] rounded-[8px] border border-linha bg-white/95 px-2.5 py-1 text-[11px] font-medium text-texto">
+            <div className="pointer-events-none absolute bottom-3 left-3 z-[400] rounded-[8px] border border-linha bg-white/95 px-2.5 py-1 text-xs font-medium text-texto">
               Zoom digital ({zoomAtual}x) além da resolução original da imagem — traços vetoriais
               seguem nítidos.
             </div>
@@ -818,6 +1175,7 @@ export function MapaLocalizacao({
               modo={modo}
               telaCheia={telaCheia}
               onZoomChange={setZoomAtual}
+              onMouseMoveMapa={setCursorMapa}
               onClickMapa={handleClickMapa}
             />
 
@@ -840,31 +1198,81 @@ export function MapaLocalizacao({
               />
             )}
 
-            {/* Demarcações salvas */}
+            {/* Demarcações salvas (incluindo arranjos de placas fotovoltaicas) */}
             {demarcacoes.map((dem) => {
               const corBase = CORES_DEMARCACAO[dem.categoria];
               const stroke = dem.cor ?? corBase.stroke;
               const fill = dem.cor ?? corBase.fill;
               const selecionadaAtual = selecionadaId === dem.id;
-              const lados =
-                dem.tipo === 'poligono' || dem.tipo === 'linha'
-                  ? calcularLados(dem.coordenadas, dem.tipo === 'poligono')
-                  : [];
+              const coordsRender =
+                selecionadaAtual && previewCoordsEdicao ? previewCoordsEdicao : dem.coordenadas;
 
-              if (dem.tipo === 'poligono' && dem.coordenadas.length >= 3) {
+              if (dem.placas && coordsRender.length >= 3) {
+                const centro = calcularCentroide(coordsRender);
+                const arranjo = gerarArranjoPlacas(centro, dem.placas);
                 return (
                   <Polygon
                     key={dem.id}
-                    positions={dem.coordenadas}
+                    positions={arranjo.contorno}
+                    pathOptions={{
+                      color: selecionadaAtual ? '#FFC400' : '#0B1E6D',
+                      fillColor: '#0B1E6D',
+                      fillOpacity: 0.12,
+                      weight: selecionadaAtual ? 3 : 2,
+                    }}
+                    eventHandlers={{
+                      click() {
+                        setSelecionadaId(dem.id);
+                        setVerticeSelecionadoIdx(null);
+                      },
+                    }}
+                  >
+                    <Tooltip sticky>
+                      {dem.rotulo} ({arranjo.totalPlacas} placas ·{' '}
+                      {formatarNumero(arranjo.areaTotalM2, 1)} m²)
+                    </Tooltip>
+                    {arranjo.placas.map((placa, idx) => (
+                      <Polygon
+                        key={`${dem.id}-p-${idx}`}
+                        positions={placa}
+                        pathOptions={{
+                          color: selecionadaAtual ? '#FFC400' : '#93C5FD',
+                          fillColor: '#0B1E6D',
+                          fillOpacity: 0.72,
+                          weight: 1,
+                        }}
+                        eventHandlers={{
+                          click() {
+                            setSelecionadaId(dem.id);
+                            setVerticeSelecionadoIdx(null);
+                          },
+                        }}
+                      />
+                    ))}
+                  </Polygon>
+                );
+              }
+
+              const lados =
+                dem.tipo === 'poligono' || dem.tipo === 'linha'
+                  ? calcularLados(coordsRender, dem.tipo === 'poligono')
+                  : [];
+
+              if (dem.tipo === 'poligono' && coordsRender.length >= 3) {
+                return (
+                  <Polygon
+                    key={dem.id}
+                    positions={coordsRender}
                     pathOptions={{
                       color: stroke,
                       fillColor: fill,
-                      fillOpacity: selecionadaAtual ? 0.38 : 0.26,
+                      fillOpacity: selecionadaAtual ? 0.36 : 0.24,
                       weight: selecionadaAtual ? 3.5 : 2.5,
                     }}
                     eventHandlers={{
                       click() {
                         setSelecionadaId(dem.id);
+                        setVerticeSelecionadoIdx(null);
                       },
                     }}
                   >
@@ -880,7 +1288,7 @@ export function MapaLocalizacao({
                           radius={1}
                           pathOptions={{ opacity: 0, fillOpacity: 0 }}
                         >
-                          <Tooltip permanent direction="center" className="ew-lado-tooltip">
+                          <Tooltip permanent direction="center">
                             {formatarNumero(lado.metros, 1)} m
                           </Tooltip>
                         </CircleMarker>
@@ -888,15 +1296,16 @@ export function MapaLocalizacao({
                   </Polygon>
                 );
               }
-              if (dem.tipo === 'linha' && dem.coordenadas.length >= 2) {
+              if (dem.tipo === 'linha' && coordsRender.length >= 2) {
                 return (
                   <Polyline
                     key={dem.id}
-                    positions={dem.coordenadas}
+                    positions={coordsRender}
                     pathOptions={{ color: stroke, weight: selecionadaAtual ? 4 : 3 }}
                     eventHandlers={{
                       click() {
                         setSelecionadaId(dem.id);
+                        setVerticeSelecionadoIdx(null);
                       },
                     }}
                   >
@@ -907,16 +1316,17 @@ export function MapaLocalizacao({
                   </Polyline>
                 );
               }
-              if (dem.tipo === 'ponto' && dem.coordenadas[0]) {
+              if (dem.tipo === 'ponto' && coordsRender[0]) {
                 return (
                   <CircleMarker
                     key={dem.id}
-                    center={dem.coordenadas[0]}
+                    center={coordsRender[0]}
                     radius={7}
                     pathOptions={{ color: stroke, fillColor: fill, fillOpacity: 0.9, weight: 2 }}
                     eventHandlers={{
                       click() {
                         setSelecionadaId(dem.id);
+                        setVerticeSelecionadoIdx(null);
                       },
                     }}
                   >
@@ -927,36 +1337,153 @@ export function MapaLocalizacao({
               return null;
             })}
 
-            {/* Alças arrastáveis dos vértices da demarcação selecionada */}
+            {/* Alça central de mover toda a forma / arranjo de placas */}
+            {selecionada && selecionada.coordenadas.length >= 2 && (
+              <Marker
+                position={calcularCentroide(previewCoordsEdicao ?? selecionada.coordenadas)}
+                icon={ICONE_MOVER_CENTRO}
+                draggable
+                eventHandlers={{
+                  drag(e) {
+                    const pos = (e.target as L.Marker).getLatLng();
+                    const centroAtual = calcularCentroide(selecionada.coordenadas);
+                    setPreviewCoordsEdicao(
+                      transladarPontos(
+                        selecionada.coordenadas,
+                        pos.lat - centroAtual[0],
+                        pos.lng - centroAtual[1],
+                      ),
+                    );
+                  },
+                  dragend(e) {
+                    const pos = (e.target as L.Marker).getLatLng();
+                    moverDemarcacaoParaCentro(selecionada.id, [pos.lat, pos.lng]);
+                  },
+                }}
+              />
+            )}
+
+            {/* Alças de vértices (arraste suave ao vivo + seleção no clique + exclusão no clique direito) e pontos médios (+) */}
             {selecionada &&
-              (selecionada.tipo === 'poligono' || selecionada.tipo === 'linha') &&
-              selecionada.coordenadas.map((coord, idx) => (
-                <Marker
-                  key={`${selecionada.id}-v-${idx}`}
-                  position={coord}
-                  icon={ICONE_VERTICE}
-                  draggable
-                  eventHandlers={{
-                    dragend(e) {
-                      const pos = (e.target as L.Marker).getLatLng();
-                      atualizarVerticeDemarcacao(selecionada.id, idx, [
-                        Number(pos.lat.toFixed(6)),
-                        Number(pos.lng.toFixed(6)),
-                      ]);
-                    },
-                    click() {
-                      removerVerticeDemarcacao(selecionada.id, idx);
-                    },
+              !selecionada.placas &&
+              (selecionada.tipo === 'poligono' || selecionada.tipo === 'linha') && (
+                <>
+                  {(previewCoordsEdicao ?? selecionada.coordenadas).map((coord, idx) => (
+                    <Marker
+                      key={`${selecionada.id}-v-${idx}`}
+                      position={coord}
+                      icon={criarIconeVertice(verticeSelecionadoIdx === idx)}
+                      draggable
+                      eventHandlers={{
+                        click() {
+                          setVerticeSelecionadoIdx(idx);
+                        },
+                        drag(e) {
+                          const pos = (e.target as L.Marker).getLatLng();
+                          const base = previewCoordsEdicao ?? selecionada.coordenadas;
+                          setPreviewCoordsEdicao(
+                            base.map((c, i) =>
+                              i === idx
+                                ? [Number(pos.lat.toFixed(6)), Number(pos.lng.toFixed(6))]
+                                : c,
+                            ),
+                          );
+                        },
+                        dragend(e) {
+                          const pos = (e.target as L.Marker).getLatLng();
+                          atualizarVerticeDemarcacao(selecionada.id, idx, [
+                            Number(pos.lat.toFixed(6)),
+                            Number(pos.lng.toFixed(6)),
+                          ]);
+                        },
+                        contextmenu(e) {
+                          L.DomEvent.stopPropagation(e);
+                          removerVerticeDemarcacao(selecionada.id, idx);
+                        },
+                      }}
+                    />
+                  ))}
+
+                  {calcularLados(
+                    previewCoordsEdicao ?? selecionada.coordenadas,
+                    selecionada.tipo === 'poligono',
+                  ).map((lado, idx) => (
+                    <Marker
+                      key={`${selecionada.id}-mid-${idx}`}
+                      position={lado.meio}
+                      icon={ICONE_MEIO_ARESTA}
+                      eventHandlers={{
+                        click(e) {
+                          L.DomEvent.stopPropagation(e);
+                          const novasCoords = inserirVerticeEmAresta(
+                            selecionada.coordenadas,
+                            idx,
+                            [
+                              Number(lado.meio[0].toFixed(6)),
+                              Number(lado.meio[1].toFixed(6)),
+                            ],
+                          );
+                          aplicarDemarcacoesComHistorico(
+                            demarcacoes.map((d) =>
+                              d.id === selecionada.id
+                                ? {
+                                    ...d,
+                                    coordenadas: novasCoords,
+                                    areaM2:
+                                      d.tipo === 'poligono'
+                                        ? calcularAreaMetrosQuadrados(novasCoords)
+                                        : undefined,
+                                    distanciaM:
+                                      d.tipo === 'linha'
+                                        ? calcularDistanciaMetros(novasCoords)
+                                        : undefined,
+                                  }
+                                : d,
+                            ),
+                          );
+                          setVerticeSelecionadoIdx(idx + 1);
+                        },
+                      }}
+                    />
+                  ))}
+                </>
+              )}
+
+            {/* Prévia fantasma do arranjo de placas seguindo o cursor */}
+            {placasPreview && (
+              <>
+                <Polygon
+                  positions={placasPreview.contorno}
+                  pathOptions={{
+                    color: '#FFC400',
+                    fillColor: '#0B1E6D',
+                    fillOpacity: 0.15,
+                    dashArray: '5 4',
+                    weight: 2,
                   }}
                 />
-              ))}
-
-            {/* Prévia do desenho em andamento com medidas dos lados em tempo real */}
-            {verticesAtuais.length > 0 && modo !== 'marcador' && (
-              <>
-                {ehPoligonoDesenho && verticesAtuais.length >= 3 ? (
+                {placasPreview.placas.map((pl, idx) => (
                   <Polygon
-                    positions={verticesAtuais}
+                    key={`ghost-pl-${idx}`}
+                    positions={pl}
+                    pathOptions={{
+                      color: '#93C5FD',
+                      fillColor: '#0B1E6D',
+                      fillOpacity: 0.45,
+                      weight: 1,
+                    }}
+                  />
+                ))}
+              </>
+            )}
+
+            {/* Prévia ao vivo ("rubber-band") do desenho em andamento */}
+            {verticesComCursor.length > 0 && modo !== 'marcador' && modo !== 'placas' && (
+              <>
+                {(ehPoligonoDesenho || modo === 'retangulo_modulos') &&
+                verticesComCursor.length >= 3 ? (
+                  <Polygon
+                    positions={verticesComCursor}
                     pathOptions={{
                       color: '#0B1E6D',
                       fillColor: '#FFC400',
@@ -966,7 +1493,7 @@ export function MapaLocalizacao({
                   />
                 ) : (
                   <Polyline
-                    positions={verticesAtuais}
+                    positions={verticesComCursor}
                     pathOptions={{ color: '#0B1E6D', weight: 2.5, dashArray: '6 4' }}
                   />
                 )}
@@ -1000,7 +1527,7 @@ export function MapaLocalizacao({
       {demarcacoes.length > 0 && (
         <div className="space-y-2 rounded-[12px] border border-linha bg-white p-3.5">
           <p className="text-xs font-bold text-azul">
-            Demarcações no mapa ({demarcacoes.length})
+            Demarcações e placas no mapa ({demarcacoes.length})
           </p>
           <ul className="space-y-2">
             {demarcacoes.map((dem) => {
@@ -1033,11 +1560,19 @@ export function MapaLocalizacao({
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => setSelecionadaId(dem.id)}
+                      onClick={() => {
+                        setSelecionadaId(dem.id);
+                        setVerticeSelecionadoIdx(null);
+                      }}
                       className="min-h-[36px] cursor-pointer rounded-[8px] border border-linha bg-white px-2.5 text-xs font-semibold text-azul hover:bg-nevoa"
                     >
                       {selecionadaId === dem.id ? 'Editando' : 'Editar'}
                     </button>
+                    {dem.placas && (
+                      <span className="rounded-full bg-azul/10 px-2 py-0.5 font-bold text-azul">
+                        {dem.placas.linhas * dem.placas.colunas} placas
+                      </span>
+                    )}
                     {dem.areaM2 != null && (
                       <span className="font-bold text-azul">
                         {formatarNumero(dem.areaM2, 2)} m²

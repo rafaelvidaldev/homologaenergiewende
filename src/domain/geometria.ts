@@ -6,6 +6,16 @@ export type CategoriaDemarcacao =
   | 'area_instalacao'
   | 'outro';
 
+export interface ConfigArranjoPlacas {
+  linhas: number;
+  colunas: number;
+  larguraM: number;
+  alturaM: number;
+  espacamentoM: number;
+  anguloGraus: number;
+  orientacao: 'retrato' | 'paisagem';
+}
+
 export interface DemarcacaoMapa {
   id: string;
   tipo: TipoDemarcacao;
@@ -15,6 +25,7 @@ export interface DemarcacaoMapa {
   coordenadas: [number, number][]; // [lat, lng]
   areaM2?: number;
   distanciaM?: number;
+  placas?: ConfigArranjoPlacas;
 }
 
 export const CORES_DEMARCACAO: Record<
@@ -206,4 +217,135 @@ export function encontrarVerticeProximo(
     }
   }
   return melhor;
+}
+
+export function transladarPontos(
+  pontos: readonly [number, number][],
+  dLat: number,
+  dLng: number,
+): [number, number][] {
+  return pontos.map(([lat, lng]) => [
+    Number((lat + dLat).toFixed(6)),
+    Number((lng + dLng).toFixed(6)),
+  ]);
+}
+
+export function inserirVerticeEmAresta(
+  pontos: readonly [number, number][],
+  indiceAresta: number,
+  novoPonto: [number, number],
+): [number, number][] {
+  const copia = pontos.map((p) => [p[0], p[1]] as [number, number]);
+  copia.splice(indiceAresta + 1, 0, novoPonto);
+  return copia;
+}
+
+export function calcularCentroide(pontos: readonly [number, number][]): [number, number] {
+  if (pontos.length === 0) return [0, 0];
+  let sLat = 0;
+  let sLng = 0;
+  for (const [lat, lng] of pontos) {
+    sLat += lat;
+    sLng += lng;
+  }
+  return [
+    Number((sLat / pontos.length).toFixed(6)),
+    Number((sLng / pontos.length).toFixed(6)),
+  ];
+}
+
+/**
+ * Calcula o ângulo (em graus, -180..180) da maior aresta de um polígono,
+ * permitindo alinhar automaticamente fileiras de placas ao beiral do telhado.
+ */
+export function calcularAnguloMaiorAresta(pontos: readonly [number, number][]): number {
+  if (pontos.length < 2) return 0;
+  const [lat0] = calcularCentroide(pontos);
+  const cosLat0 = Math.cos(paraRad(lat0));
+  let maiorDist = -1;
+  let melhorAngulo = 0;
+
+  for (let i = 0; i < pontos.length; i++) {
+    const p1 = pontos[i]!;
+    const p2 = pontos[(i + 1) % pontos.length]!;
+    const dx = paraRad(p2[1] - p1[1]) * RAIO_TERRA_M * cosLat0;
+    const dy = paraRad(p2[0] - p1[0]) * RAIO_TERRA_M;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maiorDist) {
+      maiorDist = dist;
+      melhorAngulo = (Math.atan2(dy, dx) * 180) / Math.PI;
+    }
+  }
+
+  return Math.round(melhorAngulo);
+}
+
+/**
+ * Gera os polígonos individuais de cada placa fotovoltaica e o contorno externo
+ * do arranjo em escala métrica real ao redor de `centro`.
+ */
+export function gerarArranjoPlacas(
+  centro: [number, number],
+  config: ConfigArranjoPlacas,
+): {
+  contorno: [number, number][];
+  placas: [number, number][][];
+  areaTotalM2: number;
+  totalPlacas: number;
+} {
+  const linhas = Math.max(1, Math.min(30, Math.round(config.linhas)));
+  const colunas = Math.max(1, Math.min(50, Math.round(config.colunas)));
+  const wBase = Math.max(0.4, config.larguraM);
+  const hBase = Math.max(0.4, config.alturaM);
+  const w = config.orientacao === 'paisagem' ? Math.max(wBase, hBase) : Math.min(wBase, hBase);
+  const h = config.orientacao === 'paisagem' ? Math.min(wBase, hBase) : Math.max(wBase, hBase);
+  const gap = Math.max(0, config.espacamentoM);
+
+  const larguraTotal = colunas * w + (colunas - 1) * gap;
+  const alturaTotal = linhas * h + (linhas - 1) * gap;
+
+  const [lat0, lng0] = centro;
+  const cosLat0 = Math.cos(paraRad(lat0));
+  const rad = paraRad(config.anguloGraus);
+  const cosA = Math.cos(rad);
+  const sinA = Math.sin(rad);
+
+  const paraLatLng = (x: number, y: number): [number, number] => {
+    const xr = x * cosA - y * sinA;
+    const yr = x * sinA + y * cosA;
+    const lat = lat0 + (yr / RAIO_TERRA_M) * (180 / Math.PI);
+    const lng = lng0 + (xr / (RAIO_TERRA_M * cosLat0)) * (180 / Math.PI);
+    return [Number(lat.toFixed(7)), Number(lng.toFixed(7))];
+  };
+
+  const x0 = -larguraTotal / 2;
+  const y0 = alturaTotal / 2;
+
+  const contorno: [number, number][] = [
+    paraLatLng(x0, y0),
+    paraLatLng(x0 + larguraTotal, y0),
+    paraLatLng(x0 + larguraTotal, y0 - alturaTotal),
+    paraLatLng(x0, y0 - alturaTotal),
+  ];
+
+  const placas: [number, number][][] = [];
+  for (let r = 0; r < linhas; r++) {
+    for (let c = 0; c < colunas; c++) {
+      const px = x0 + c * (w + gap);
+      const py = y0 - r * (h + gap);
+      placas.push([
+        paraLatLng(px, py),
+        paraLatLng(px + w, py),
+        paraLatLng(px + w, py - h),
+        paraLatLng(px, py - h),
+      ]);
+    }
+  }
+
+  return {
+    contorno,
+    placas,
+    areaTotalM2: Math.round(linhas * colunas * w * h * 100) / 100,
+    totalPlacas: linhas * colunas,
+  };
 }

@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  calcularAnguloMaiorAresta,
   calcularAreaMetrosQuadrados,
   calcularDistanciaMetros,
   calcularLados,
   criarRetanguloDeDoisPontos,
   duplicarDemarcacao,
   encontrarVerticeProximo,
+  gerarArranjoPlacas,
+  inserirVerticeEmAresta,
   rotacionarPontos,
 } from '../geometria';
 
@@ -72,5 +75,41 @@ describe('geometria (área m² e distância m)', () => {
       },
     ], 2);
     expect(snap).toEqual([-27.0, -51.15]);
+  });
+
+  it('gera arranjo de placas em escala métrica real e calcula ângulo do telhado', () => {
+    const arranjo = gerarArranjoPlacas([-27.008, -51.152], {
+      linhas: 2,
+      colunas: 6,
+      larguraM: 1.13,
+      alturaM: 2.28,
+      espacamentoM: 0.02,
+      anguloGraus: 15,
+      orientacao: 'retrato',
+    });
+    expect(arranjo.totalPlacas).toBe(12);
+    expect(arranjo.placas).toHaveLength(12);
+    expect(arranjo.contorno).toHaveLength(4);
+    expect(arranjo.areaTotalM2).toBeCloseTo(12 * 1.13 * 2.28, 1);
+
+    const inserido = inserirVerticeEmAresta(
+      [
+        [0, 0],
+        [0, 2],
+        [2, 2],
+      ],
+      0,
+      [0, 1],
+    );
+    expect(inserido).toHaveLength(4);
+    expect(inserido[1]).toEqual([0, 1]);
+
+    const ang = calcularAnguloMaiorAresta([
+      [-27.0, -51.15],
+      [-27.0, -51.151],
+      [-27.0001, -51.151],
+      [-27.0001, -51.15],
+    ]);
+    expect(Math.abs(ang === -180 ? 180 : ang)).toBe(180);
   });
 });
