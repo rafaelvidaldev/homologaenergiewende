@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
@@ -7,11 +7,16 @@ import {
   CheckCircle2,
   Clock,
   CloudOff,
+  Columns3,
   ExternalLink,
+  LayoutGrid,
   MoreHorizontal,
   Plus,
+  Search,
+  Table as TableIcon,
   Trash2,
   Wrench,
+  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { mascararDocumento } from '@/domain/documento';
@@ -49,28 +54,32 @@ import { EstadoVazio, SkeletonBloco } from '@/components/ui/EstadoVazio';
 import { LayoutAdmin } from '@/components/ui/Layout';
 import {
   BotaoIma,
-  BuscaExpansivel,
   CoracaoLiquido,
   MenuOrigem,
 } from '@/components/ui/MicroInteracoes';
 import { SeloDestaque, SeloStatus } from '@/components/ui/Selo';
 
-interface CardContador {
-  status: StatusHomologacao;
-  titulo: string;
-  legenda: string;
-}
+type ModoLista = 'cartoes' | 'tabela' | 'quadro';
+type FiltroRapido = 'todos' | 'em_andamento' | 'atrasado' | 'pendencias_abertas' | 'vence_em_breve';
 
-const CONTADORES_BENTO: CardContador[] = [
-  { status: 'rascunho', titulo: 'Rascunho', legenda: 'em preenchimento antes do envio' },
-  { status: 'enviado', titulo: 'Enviado', legenda: 'aguardando o engenheiro começar' },
-  { status: 'em_analise', titulo: 'Em análise', legenda: 'engenheiro revisando a documentação' },
-  { status: 'pendencia', titulo: 'Pendência', legenda: 'precisa de ajuste ou documento' },
+const ETAPAS_FUNIL: { status: StatusHomologacao; titulo: string; legenda: string }[] = [
+  { status: 'enviado', titulo: 'Enviado', legenda: 'aguardando engenheiro' },
+  { status: 'em_analise', titulo: 'Em análise', legenda: 'engenharia conferindo' },
+  { status: 'pendencia', titulo: 'Pendência', legenda: 'aguardando ajuste' },
   { status: 'protocolado', titulo: 'Protocolado', legenda: 'em análise na Celesc' },
-  { status: 'aprovado', titulo: 'Aprovado', legenda: 'parecer de acesso aprovado' },
-  { status: 'vistoria', titulo: 'Vistoria', legenda: 'aguardando vistoria e troca do medidor' },
-  { status: 'ligado', titulo: 'Ligado', legenda: 'homologação concluída e operando' },
-  { status: 'cancelado', titulo: 'Cancelado', legenda: 'processo encerrado ou cancelado' },
+  { status: 'aprovado', titulo: 'Aprovado', legenda: 'parecer liberado' },
+  { status: 'vistoria', titulo: 'Vistoria', legenda: 'troca de medidor' },
+  { status: 'ligado', titulo: 'Ligado', legenda: 'concluído' },
+];
+
+const STATUS_QUADRO: StatusHomologacao[] = [
+  'enviado',
+  'em_analise',
+  'pendencia',
+  'protocolado',
+  'aprovado',
+  'vistoria',
+  'ligado',
 ];
 
 function foiAtualizadoPeloEngenheiro(projeto: ProjetoResumoLista): boolean {
@@ -85,12 +94,50 @@ function foiAtualizadoPeloEngenheiro(projeto: ProjetoResumoLista): boolean {
 export function ProjetosAdminPage() {
   const queryClient = useQueryClient();
   const online = useStatusConexao();
-  const [statusFiltro, setStatusFiltro] = useState<StatusHomologacao | 'todos'>('todos');
-  const [classificacaoFiltro, setClassificacaoFiltro] = useState<ClassificacaoUc | 'todas'>('todas');
-  const [prazoFiltro, setPrazoFiltro] = useState<'todos' | 'atrasado' | 'vence_em_breve'>('todos');
-  const [responsavelFiltro, setResponsavelFiltro] = useState<string>('todos');
-  const [ordenarPorUrgencia, setOrdenarPorUrgencia] = useState(true);
-  const [busca, setBusca] = useState('');
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const statusFiltro = (searchParams.get('status') as StatusHomologacao | 'todos') || 'todos';
+  const classificacaoFiltro =
+    (searchParams.get('classe') as ClassificacaoUc | 'todas') || 'todas';
+  const filtroRapido = (searchParams.get('rapido') as FiltroRapido) || 'todos';
+  const responsavelFiltro = searchParams.get('resp') || 'todos';
+  const busca = searchParams.get('q') || '';
+  const modoLista = (searchParams.get('visao') as ModoLista) || 'cartoes';
+  const ordenarPorUrgencia = searchParams.get('ordem') !== 'padrao';
+
+  const atualizarParam = useCallback(
+    (chave: string, valor: string, padrao: string) => {
+      setSearchParams(
+        (prev) => {
+          const next = new URLSearchParams(prev);
+          if (!valor || valor === padrao) {
+            next.delete(chave);
+          } else {
+            next.set(chave, valor);
+          }
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+
+  const limparTodosFiltros = useCallback(() => {
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete('status');
+        next.delete('classe');
+        next.delete('rapido');
+        next.delete('resp');
+        next.delete('q');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
+
   const [rascunhosLocais, setRascunhosLocais] = useState<RascunhoLocalDados[]>([]);
   const [prioridades, setPrioridades] = useState<string[]>(() => {
     try {
@@ -175,18 +222,142 @@ export function ProjetosAdminPage() {
     return mapa;
   }, [todosProjetos]);
 
+  // Indicadores do topo e métricas operacionais
+  const metricasDashboard = useMemo(() => {
+    let emAndamento = 0;
+    let atrasados = 0;
+    let pendenciasAbertas = 0;
+    let vencemEmBreve = 0;
+    let kwpEmAndamento = 0;
+    let ligadosNoMes = 0;
+
+    const agora = new Date();
+    const mesAtual = agora.getMonth();
+    const anoAtual = agora.getFullYear();
+
+    const porResponsavel: Record<string, number> = {
+      EnergieWende: 0,
+      Engenheiro: 0,
+      Celesc: 0,
+      Cliente: 0,
+    };
+
+    const somaDiasPorStatus = new Map<StatusHomologacao, { soma: number; qtd: number }>();
+
+    for (const p of todosProjetos) {
+      const resumo = prazosPorProjetoId.get(p.id);
+      if (!STATUS_SEM_PRAZO.has(p.status)) {
+        emAndamento += 1;
+        kwpEmAndamento += Number(p.potenciaModulosKwp) || 0;
+
+        if (resumo?.situacao === 'atrasado') atrasados += 1;
+        if (resumo?.situacao === 'vence_em_breve') vencemEmBreve += 1;
+
+        if (resumo?.responsavel) {
+          porResponsavel[resumo.responsavel] = (porResponsavel[resumo.responsavel] ?? 0) + 1;
+        }
+        if (resumo?.diasNaEtapa != null) {
+          const cur = somaDiasPorStatus.get(p.status) ?? { soma: 0, qtd: 0 };
+          cur.soma += resumo.diasNaEtapa;
+          cur.qtd += 1;
+          somaDiasPorStatus.set(p.status, cur);
+        }
+      }
+
+      if (p.status === 'pendencia' || (p.pendencias_em_andamento ?? 0) > 0) {
+        pendenciasAbertas += 1;
+      }
+
+      if (p.status === 'ligado') {
+        const dt = new Date(p.updated_at);
+        if (dt.getMonth() === mesAtual && dt.getFullYear() === anoAtual) {
+          ligadosNoMes += 1;
+        }
+      }
+    }
+
+    const mediaDiasEtapas = Array.from(somaDiasPorStatus.entries()).map(([st, v]) => ({
+      status: st,
+      mediaDias: Math.round((v.soma / v.qtd) * 10) / 10,
+      qtd: v.qtd,
+    }));
+
+    return {
+      emAndamento,
+      atrasados,
+      pendenciasAbertas,
+      vencemEmBreve,
+      kwpEmAndamento,
+      ligadosNoMes,
+      porResponsavel,
+      mediaDiasEtapas,
+    };
+  }, [todosProjetos, prazosPorProjetoId]);
+
+  // Lista "Precisa de atenção"
+  const precisaAtencao = useMemo(() => {
+    const itens: {
+      projeto: ProjetoResumoLista;
+      motivo: string;
+      diasTexto: string;
+      responsavel: string;
+      prioridade: number;
+    }[] = [];
+
+    for (const p of todosProjetos) {
+      if (STATUS_SEM_PRAZO.has(p.status)) continue;
+      const resumo = prazosPorProjetoId.get(p.id);
+      const atualizadoEng = foiAtualizadoPeloEngenheiro(p);
+      const temPend = p.status === 'pendencia' || (p.pendencias_em_andamento ?? 0) > 0;
+
+      if (resumo?.situacao === 'atrasado') {
+        itens.push({
+          projeto: p,
+          motivo: resumo.textoSituacao || 'Prazo atrasado',
+          diasTexto: resumo.textoTempo || 'sem data',
+          responsavel: resumo.responsavel || '—',
+          prioridade: 1,
+        });
+      } else if (temPend) {
+        itens.push({
+          projeto: p,
+          motivo: `${p.pendencias_em_andamento || 1} pendência(s) aberta(s)`,
+          diasTexto: resumo?.textoTempo || 'sem data',
+          responsavel: resumo?.responsavel || '—',
+          prioridade: 2,
+        });
+      } else if (resumo?.situacao === 'vence_em_breve') {
+        itens.push({
+          projeto: p,
+          motivo: resumo.textoSituacao || 'Vence em breve',
+          diasTexto: resumo.textoTempo || 'sem data',
+          responsavel: resumo.responsavel || '—',
+          prioridade: 3,
+        });
+      } else if (atualizadoEng) {
+        itens.push({
+          projeto: p,
+          motivo: 'Atualizado pelo engenheiro',
+          diasTexto: resumo?.textoTempo || 'recente',
+          responsavel: resumo?.responsavel || 'EnergieWende',
+          prioridade: 4,
+        });
+      }
+    }
+
+    return itens.sort((a, b) => a.prioridade - b.prioridade).slice(0, 6);
+  }, [todosProjetos, prazosPorProjetoId]);
+
   const rascunhosServidor = useMemo(
     () => todosProjetos.filter((p) => p.status === 'rascunho'),
     [todosProjetos],
   );
 
-  // Rascunhos criados localmente/offline que ainda não existem no servidor
   const rascunhosSomenteLocais = useMemo(
     () => rascunhosLocais.filter((r) => !r.projetoIdServidor && r.chave.startsWith('novo:')),
     [rascunhosLocais],
   );
 
-  // Revisões locais em projetos já enviados
   const revisoesLocaisPorProjetoId = useMemo(() => {
     const mapa = new Map<string, RascunhoLocalDados>();
     for (const r of rascunhosLocais) {
@@ -204,13 +375,24 @@ export function ProjetosAdminPage() {
         return false;
       }
       const resumoPrazo = prazosPorProjetoId.get(p.id);
-      if (prazoFiltro !== 'todos') {
-        if (STATUS_SEM_PRAZO.has(p.status)) return false;
-        if (resumoPrazo?.situacao !== prazoFiltro) return false;
+
+      if (filtroRapido === 'em_andamento' && STATUS_SEM_PRAZO.has(p.status)) return false;
+      if (filtroRapido === 'atrasado') {
+        if (STATUS_SEM_PRAZO.has(p.status) || resumoPrazo?.situacao !== 'atrasado') return false;
       }
+      if (filtroRapido === 'vence_em_breve') {
+        if (STATUS_SEM_PRAZO.has(p.status) || resumoPrazo?.situacao !== 'vence_em_breve') {
+          return false;
+        }
+      }
+      if (filtroRapido === 'pendencias_abertas') {
+        if (p.status !== 'pendencia' && (p.pendencias_em_andamento ?? 0) === 0) return false;
+      }
+
       if (responsavelFiltro !== 'todos') {
         if (resumoPrazo?.responsavel !== responsavelFiltro) return false;
       }
+
       const termo = busca.trim().toLowerCase();
       if (!termo) return true;
       const digitos = termo.replace(/\D/g, '');
@@ -219,6 +401,7 @@ export function ProjetosAdminPage() {
       if (digitos && p.documento.includes(digitos)) return true;
       return false;
     });
+
     return [...lista].sort((a, b) => {
       const pa = prioridades.includes(a.id) ? 1 : 0;
       const pb = prioridades.includes(b.id) ? 1 : 0;
@@ -234,13 +417,20 @@ export function ProjetosAdminPage() {
     todosProjetos,
     statusFiltro,
     classificacaoFiltro,
-    prazoFiltro,
+    filtroRapido,
     responsavelFiltro,
     ordenarPorUrgencia,
     prazosPorProjetoId,
     busca,
     prioridades,
   ]);
+
+  const temFiltroAtivo =
+    statusFiltro !== 'todos' ||
+    classificacaoFiltro !== 'todas' ||
+    filtroRapido !== 'todos' ||
+    responsavelFiltro !== 'todos' ||
+    Boolean(busca.trim());
 
   async function handleExcluirRascunhoLocal(rascunho: RascunhoLocalDados) {
     if (!window.confirm('Excluir este rascunho local permanentemente deste aparelho?')) return;
@@ -292,7 +482,7 @@ export function ProjetosAdminPage() {
           <div>
             <h1 className="text-2xl font-bold text-azul">Projetos de homologação</h1>
             <p className="mt-1 text-sm text-texto/75">
-              Acompanhe o envio, pendências e retorno da engenharia em um só lugar.
+              Acompanhe o envio, pendências, prazos por etapa e retorno da engenharia.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -339,6 +529,232 @@ export function ProjetosAdminPage() {
           </div>
         </div>
 
+        {/* 1. Topo com 4 números clicáveis (batem 100% com a lista filtrada) */}
+        <section aria-label="Indicadores principais" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {(
+            [
+              {
+                id: 'em_andamento' as FiltroRapido,
+                titulo: 'Em andamento',
+                valor: metricasDashboard.emAndamento,
+                legenda: 'projetos ativos no fluxo',
+                cor: 'border-azul/30 bg-white text-azul',
+              },
+              {
+                id: 'atrasado' as FiltroRapido,
+                titulo: 'Atrasados',
+                valor: metricasDashboard.atrasados,
+                legenda: 'com prazo da etapa vencido',
+                cor:
+                  metricasDashboard.atrasados > 0
+                    ? 'border-red-300 bg-red-50 text-red-800'
+                    : 'border-linha bg-white text-texto',
+              },
+              {
+                id: 'pendencias_abertas' as FiltroRapido,
+                titulo: 'Pendências abertas',
+                valor: metricasDashboard.pendenciasAbertas,
+                legenda: 'aguardando resposta ou conferência',
+                cor:
+                  metricasDashboard.pendenciasAbertas > 0
+                    ? 'border-amber-300 bg-amber-50 text-amber-900'
+                    : 'border-linha bg-white text-texto',
+              },
+              {
+                id: 'vence_em_breve' as FiltroRapido,
+                titulo: 'Vencem em breve',
+                valor: metricasDashboard.vencemEmBreve,
+                legenda: `nos próximos ${antecedenciaAlerta} dias`,
+                cor:
+                  metricasDashboard.vencemEmBreve > 0
+                    ? 'border-sol bg-sol-claro text-texto'
+                    : 'border-linha bg-white text-texto',
+              },
+            ]
+          ).map((kpi) => {
+            const ativo = filtroRapido === kpi.id;
+            return (
+              <button
+                key={kpi.id}
+                type="button"
+                onClick={() =>
+                  atualizarParam('rapido', ativo ? 'todos' : kpi.id, 'todos')
+                }
+                aria-pressed={ativo}
+                className={`flex min-h-[96px] cursor-pointer flex-col justify-between rounded-[16px] border p-4 text-left transition-colors ${
+                  ativo ? 'ring-2 ring-azul ' + kpi.cor : kpi.cor + ' hover:bg-nevoa/50'
+                }`}
+              >
+                <span className="text-3xl font-bold">{kpi.valor}</span>
+                <div>
+                  <p className="text-sm font-bold">{kpi.titulo}</p>
+                  <p className="text-xs opacity-75">{kpi.legenda}</p>
+                </div>
+              </button>
+            );
+          })}
+        </section>
+
+        {/* 2. Funil por status (zerado discreto; Rascunho e Cancelado à parte) */}
+        <section aria-label="Funil de homologação" className="space-y-2.5">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-7">
+            {ETAPAS_FUNIL.map((item) => {
+              const qtd = contagens.get(item.status) ?? 0;
+              const ativo = statusFiltro === item.status;
+              return (
+                <button
+                  key={item.status}
+                  type="button"
+                  onClick={() =>
+                    atualizarParam('status', ativo ? 'todos' : item.status, 'todos')
+                  }
+                  aria-pressed={ativo}
+                  className={`flex cursor-pointer flex-col items-start rounded-[14px] border p-3 text-left transition-colors ${
+                    ativo
+                      ? 'border-azul bg-nevoa'
+                      : qtd === 0
+                        ? 'border-linha/60 bg-white/70 opacity-60 hover:opacity-100'
+                        : 'border-linha bg-white hover:bg-nevoa/60'
+                  }`}
+                >
+                  <span className="text-xl font-bold text-azul">{qtd}</span>
+                  <span className="mt-0.5 text-xs font-bold text-texto">{item.titulo}</span>
+                  <span className="text-xs text-texto/65">{item.legenda}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {(
+              [
+                { status: 'rascunho' as StatusHomologacao, label: 'Rascunhos' },
+                { status: 'cancelado' as StatusHomologacao, label: 'Cancelados' },
+              ]
+            ).map(({ status, label }) => {
+              const qtd = contagens.get(status) ?? 0;
+              const ativo = statusFiltro === status;
+              return (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => atualizarParam('status', ativo ? 'todos' : status, 'todos')}
+                  className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 font-semibold ${
+                    ativo
+                      ? 'border-azul bg-nevoa text-azul'
+                      : 'border-linha bg-white text-texto/75 hover:bg-nevoa'
+                  }`}
+                >
+                  <span>{label}:</span>
+                  <strong className="text-azul">{qtd}</strong>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* 3 e 4. Bloco "Precisa de atenção" + Resumo por responsável / métricas operacionais */}
+        <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          <div className="rounded-[16px] border border-linha bg-white p-4 lg:col-span-2">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-azul">Precisa de atenção</h2>
+              <span className="text-xs text-texto/65">
+                {precisaAtencao.length} {precisaAtencao.length === 1 ? 'item' : 'itens'}
+              </span>
+            </div>
+
+            {precisaAtencao.length === 0 ? (
+              <p className="rounded-[12px] bg-nevoa px-3.5 py-4 text-xs text-texto/75">
+                Nenhum projeto com atraso, pendência aberta ou retorno pendente de leitura.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {precisaAtencao.map(({ projeto, motivo, diasTexto, responsavel }) => (
+                  <li
+                    key={projeto.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-[12px] border border-linha/80 bg-nevoa/40 px-3 py-2.5 text-xs"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-bold text-azul">
+                          {exibirCodigoProjeto(projeto.codigo)}
+                        </span>
+                        <span className="font-bold text-texto">
+                          {projeto.nome || 'Sem nome'}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-texto/75">
+                        {motivo} · Com: <strong>{responsavel}</strong> · Na etapa: {diasTexto}
+                      </p>
+                    </div>
+                    <Link to={`/admin/projetos/${projeto.id}`}>
+                      <Botao tamanho="sm" variante="secundario">
+                        Abrir
+                      </Botao>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="space-y-4 rounded-[16px] border border-linha bg-white p-4">
+            <div>
+              <h2 className="text-sm font-bold text-azul">Resumo por responsável</h2>
+              <div className="mt-2.5 grid grid-cols-2 gap-2">
+                {(['EnergieWende', 'Engenheiro', 'Celesc', 'Cliente'] as const).map((resp) => (
+                  <button
+                    key={resp}
+                    type="button"
+                    onClick={() =>
+                      atualizarParam('resp', responsavelFiltro === resp ? 'todos' : resp, 'todos')
+                    }
+                    className={`cursor-pointer rounded-[10px] border p-2.5 text-left transition-colors ${
+                      responsavelFiltro === resp
+                        ? 'border-azul bg-nevoa'
+                        : 'border-linha/80 bg-nevoa/40 hover:border-azul/50'
+                    }`}
+                  >
+                    <p className="text-lg font-bold text-azul">
+                      {metricasDashboard.porResponsavel[resp] ?? 0}
+                    </p>
+                    <p className="text-xs font-medium text-texto/75">{resp}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 border-t border-linha/70 pt-3">
+              <div>
+                <p className="text-base font-bold text-azul">
+                  {formatarNumero(metricasDashboard.kwpEmAndamento, 2)} kWp
+                </p>
+                <p className="text-xs text-texto/70">kWp em andamento</p>
+              </div>
+              <div>
+                <p className="text-base font-bold text-azul">{metricasDashboard.ligadosNoMes}</p>
+                <p className="text-xs text-texto/70">ligados no mês</p>
+              </div>
+            </div>
+
+            <div className="border-t border-linha/70 pt-3">
+              <p className="text-xs font-bold text-azul">Tempo médio na etapa atual</p>
+              {metricasDashboard.mediaDiasEtapas.length === 0 ? (
+                <p className="mt-1 text-xs text-texto/70">Sem dados suficientes ainda.</p>
+              ) : (
+                <ul className="mt-1.5 space-y-1 text-xs">
+                  {metricasDashboard.mediaDiasEtapas.map((m) => (
+                    <li key={m.status} className="flex justify-between text-texto/80">
+                      <span>{LABEL_STATUS_HOMOLOGACAO[m.status]}</span>
+                      <strong className="text-azul">{m.mediaDias} dias</strong>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        </section>
+
         {/* Seção dedicada de recuperação de rascunhos */}
         {totalRascunhos > 0 && (
           <section
@@ -376,7 +792,9 @@ export function ProjetosAdminPage() {
                         {r.payload.nome || 'Novo rascunho sem nome'}
                       </h3>
                       <p className="text-xs text-texto/70">
-                        {r.payload.cidade ? `${r.payload.cidade}/${r.payload.uf}` : 'Endereço ainda não preenchido'}
+                        {r.payload.cidade
+                          ? `${r.payload.cidade}/${r.payload.uf}`
+                          : 'Endereço ainda não preenchido'}
                       </p>
                     </div>
 
@@ -446,120 +864,153 @@ export function ProjetosAdminPage() {
           </section>
         )}
 
-        {/* Bento de contadores clicáveis */}
-        <section
-          aria-label="Resumo por status"
-          className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
-        >
-          {CONTADORES_BENTO.map((item) => {
-            const qtd = contagens.get(item.status) ?? 0;
-            const ativo = statusFiltro === item.status;
-            return (
+        {/* 5. Busca sempre visível, filtros persistentes + alternância Cartões / Tabela / Quadro */}
+        <div className="space-y-3 rounded-[16px] border border-linha bg-white p-4">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="relative flex-1">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-texto/50"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                aria-label="Buscar projetos"
+                value={busca}
+                onChange={(e) => atualizarParam('q', e.target.value, '')}
+                placeholder="Buscar por nome, UC, código ou CPF/CNPJ..."
+                className="min-h-[44px] w-full rounded-[12px] border border-linha bg-white pr-4 pl-10 text-sm text-texto placeholder:text-texto/45 focus:border-azul focus:outline-none"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                id="filtro-classificacao-admin"
+                aria-label="Filtrar por classe"
+                value={classificacaoFiltro}
+                onChange={(e) => atualizarParam('classe', e.target.value, 'todas')}
+                className="min-h-[44px] rounded-[12px] border border-linha bg-white px-3 text-sm text-texto focus:border-azul focus:outline-none sm:min-h-[42px]"
+              >
+                <option value="todas">Todas as classes</option>
+                {(Object.keys(LABEL_CLASSIFICACAO_UC) as ClassificacaoUc[]).map((cl) => (
+                  <option key={cl} value={cl}>
+                    {LABEL_CLASSIFICACAO_UC[cl]}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                id="filtro-status-admin"
+                aria-label="Filtrar por status"
+                value={statusFiltro}
+                onChange={(e) => atualizarParam('status', e.target.value, 'todos')}
+                className="min-h-[44px] rounded-[12px] border border-linha bg-white px-3 text-sm text-texto focus:border-azul focus:outline-none sm:min-h-[42px]"
+              >
+                <option value="todos">Todos os status</option>
+                {(Object.keys(LABEL_STATUS_HOMOLOGACAO) as StatusHomologacao[]).map((st) => (
+                  <option key={st} value={st}>
+                    {LABEL_STATUS_HOMOLOGACAO[st]}
+                  </option>
+                ))}
+              </select>
+
+              <select
+                id="filtro-responsavel-admin"
+                aria-label="Filtrar por responsável"
+                value={responsavelFiltro}
+                onChange={(e) => atualizarParam('resp', e.target.value, 'todos')}
+                className="min-h-[44px] rounded-[12px] border border-linha bg-white px-3 text-sm text-texto focus:border-azul focus:outline-none sm:min-h-[42px]"
+              >
+                <option value="todos">Com quem está: todos</option>
+                {responsaveisDisponiveis.map((r) => (
+                  <option key={r} value={r}>
+                    Com: {r}
+                  </option>
+                ))}
+              </select>
+
               <button
-                key={item.status}
                 type="button"
-                onClick={() => setStatusFiltro(ativo ? 'todos' : item.status)}
-                className={`flex cursor-pointer flex-col items-start rounded-[16px] border p-4 text-left transition-colors ${
-                  ativo
-                    ? 'border-azul bg-nevoa'
-                    : 'border-linha bg-white hover:bg-nevoa/60'
+                onClick={() =>
+                  atualizarParam('ordem', ordenarPorUrgencia ? 'padrao' : 'urgencia', 'urgencia')
+                }
+                className={`min-h-[44px] cursor-pointer rounded-[12px] border px-3 text-xs font-semibold transition-colors sm:min-h-[42px] ${
+                  ordenarPorUrgencia
+                    ? 'border-azul bg-nevoa text-azul'
+                    : 'border-linha bg-white text-texto/75'
                 }`}
               >
-                <span className="text-2xl font-bold text-azul">{qtd}</span>
-                <span className="mt-1 text-xs font-bold text-texto">{item.titulo}</span>
-                <span className="mt-0.5 text-[11px] leading-snug text-texto/65">
-                  {item.legenda}
-                </span>
+                {ordenarPorUrgencia ? 'Ordem: urgência' : 'Ordem: padrão'}
               </button>
-            );
-          })}
-        </section>
 
-        {/* Busca e filtro */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <BuscaExpansivel
-            valor={busca}
-            onChange={setBusca}
-            placeholder="Buscar por nome, UC, código ou CPF/CNPJ..."
-            ariaLabel="Buscar projetos"
-          />
-
-          <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor="filtro-classificacao-admin" className="text-xs font-semibold text-texto/70">
-              Classe:
-            </label>
-            <select
-              id="filtro-classificacao-admin"
-              value={classificacaoFiltro}
-              onChange={(e) => setClassificacaoFiltro(e.target.value as ClassificacaoUc | 'todas')}
-              className="min-h-[42px] rounded-[12px] border border-linha bg-white px-3 text-sm text-texto focus:border-azul focus:outline-none"
-            >
-              <option value="todas">Todas</option>
-              {(Object.keys(LABEL_CLASSIFICACAO_UC) as ClassificacaoUc[]).map((cl) => (
-                <option key={cl} value={cl}>
-                  {LABEL_CLASSIFICACAO_UC[cl]}
-                </option>
-              ))}
-            </select>
-
-            <label htmlFor="filtro-status-admin" className="text-xs font-semibold text-texto/70">
-              Status:
-            </label>
-            <select
-              id="filtro-status-admin"
-              value={statusFiltro}
-              onChange={(e) => setStatusFiltro(e.target.value as StatusHomologacao | 'todos')}
-              className="min-h-[42px] rounded-[12px] border border-linha bg-white px-3 text-sm text-texto focus:border-azul focus:outline-none"
-            >
-              <option value="todos">Todos os status</option>
-              {(Object.keys(LABEL_STATUS_HOMOLOGACAO) as StatusHomologacao[]).map((st) => (
-                <option key={st} value={st}>
-                  {LABEL_STATUS_HOMOLOGACAO[st]}
-                </option>
-              ))}
-            </select>
-
-            <select
-              id="filtro-prazo-admin"
-              aria-label="Filtrar por prazo"
-              value={prazoFiltro}
-              onChange={(e) =>
-                setPrazoFiltro(e.target.value as 'todos' | 'atrasado' | 'vence_em_breve')
-              }
-              className="min-h-[42px] rounded-[12px] border border-linha bg-white px-3 text-sm text-texto focus:border-azul focus:outline-none"
-            >
-              <option value="todos">Todos os prazos</option>
-              <option value="atrasado">Atrasados</option>
-              <option value="vence_em_breve">Vencem em breve</option>
-            </select>
-
-            <select
-              id="filtro-responsavel-admin"
-              aria-label="Filtrar por responsável"
-              value={responsavelFiltro}
-              onChange={(e) => setResponsavelFiltro(e.target.value)}
-              className="min-h-[42px] rounded-[12px] border border-linha bg-white px-3 text-sm text-texto focus:border-azul focus:outline-none"
-            >
-              <option value="todos">Com quem está: todos</option>
-              {responsaveisDisponiveis.map((r) => (
-                <option key={r} value={r}>
-                  Com: {r}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              onClick={() => setOrdenarPorUrgencia((prev) => !prev)}
-              className={`min-h-[42px] cursor-pointer rounded-[12px] border px-3 text-xs font-semibold transition-colors ${
-                ordenarPorUrgencia
-                  ? 'border-azul bg-nevoa text-azul'
-                  : 'border-linha bg-white text-texto/75'
-              }`}
-            >
-              {ordenarPorUrgencia ? 'Ordem: urgência' : 'Ordem: padrão'}
-            </button>
+              <div
+                role="group"
+                aria-label="Modo de visualização"
+                className="inline-flex rounded-[12px] border border-linha bg-nevoa p-1"
+              >
+                {(
+                  [
+                    { id: 'cartoes' as ModoLista, label: 'Cartões', icon: LayoutGrid },
+                    { id: 'tabela' as ModoLista, label: 'Tabela', icon: TableIcon },
+                    { id: 'quadro' as ModoLista, label: 'Quadro', icon: Columns3 },
+                  ]
+                ).map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={modoLista === id}
+                    onClick={() => atualizarParam('visao', id, 'cartoes')}
+                    className={`inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-[9px] px-2.5 text-xs font-semibold transition-colors ${
+                      modoLista === id
+                        ? 'bg-white text-azul shadow-xs'
+                        : 'text-texto/75 hover:text-azul'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">{label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
+
+          {temFiltroAtivo && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-linha/70 pt-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-semibold text-texto/70">
+                  Exibindo {projetosFiltrados.length} de {todosProjetos.length}:
+                </span>
+                {filtroRapido !== 'todos' && (
+                  <span className="rounded-full bg-nevoa px-2.5 py-0.5 font-semibold text-azul">
+                    {filtroRapido.replace(/_/g, ' ')}
+                  </span>
+                )}
+                {statusFiltro !== 'todos' && (
+                  <span className="rounded-full bg-nevoa px-2.5 py-0.5 font-semibold text-azul">
+                    Status: {LABEL_STATUS_HOMOLOGACAO[statusFiltro]}
+                  </span>
+                )}
+                {responsavelFiltro !== 'todos' && (
+                  <span className="rounded-full bg-nevoa px-2.5 py-0.5 font-semibold text-azul">
+                    Com: {responsavelFiltro}
+                  </span>
+                )}
+                {busca.trim() && (
+                  <span className="rounded-full bg-nevoa px-2.5 py-0.5 font-semibold text-azul">
+                    Busca: &ldquo;{busca.trim()}&rdquo;
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={limparTodosFiltros}
+                className="inline-flex cursor-pointer items-center gap-1 font-semibold text-azul hover:underline"
+              >
+                <X className="h-3.5 w-3.5" />
+                Limpar filtros
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Lista de projetos */}
@@ -594,18 +1045,117 @@ export function ProjetosAdminPage() {
                   </Botao>
                 </Link>
               ) : (
-                <Botao
-                  variante="secundario"
-                  onClick={() => {
-                    setBusca('');
-                    setStatusFiltro('todos');
-                  }}
-                >
+                <Botao variante="secundario" onClick={limparTodosFiltros}>
                   Limpar filtros
                 </Botao>
               )
             }
           />
+        ) : modoLista === 'tabela' ? (
+          <div className="overflow-x-auto rounded-[16px] border border-linha bg-white">
+            <table className="w-full min-w-[760px] text-left text-xs">
+              <thead className="border-b border-linha bg-nevoa text-azul">
+                <tr>
+                  <th className="px-4 py-3 font-bold">Código</th>
+                  <th className="px-4 py-3 font-bold">Cliente</th>
+                  <th className="px-4 py-3 font-bold">Cidade</th>
+                  <th className="px-4 py-3 font-bold">kWp</th>
+                  <th className="px-4 py-3 font-bold">Status</th>
+                  <th className="px-4 py-3 font-bold">Etapa atual</th>
+                  <th className="px-4 py-3 font-bold">Enviado</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-linha/70">
+                {projetosFiltrados.map((projeto) => {
+                  const resumoPrazo = prazosPorProjetoId.get(projeto.id);
+                  return (
+                    <tr key={projeto.id} className="hover:bg-nevoa/40">
+                      <td className="px-4 py-3 font-mono font-semibold text-azul">
+                        <Link to={`/admin/projetos/${projeto.id}`} className="hover:underline">
+                          {exibirCodigoProjeto(projeto.codigo)}
+                        </Link>
+                      </td>
+                      <td className="px-4 py-3 font-semibold text-texto">
+                        <Link to={`/admin/projetos/${projeto.id}`} className="hover:underline">
+                          {projeto.nome || 'Sem nome'}
+                        </Link>
+                      </td>
+                      <td className="px-4 py-3 text-texto/80">
+                        {projeto.cidade ? `${projeto.cidade}/${projeto.uf}` : '—'}
+                      </td>
+                      <td className="px-4 py-3 font-semibold text-azul">
+                        {projeto.potenciaModulosKwp > 0
+                          ? `${formatarNumero(projeto.potenciaModulosKwp, 2)} kWp`
+                          : '—'}
+                      </td>
+                      <td className="px-4 py-3">
+                        <SeloStatus status={projeto.status} />
+                      </td>
+                      <td className="px-4 py-3 text-texto/80">
+                        {resumoPrazo && !STATUS_SEM_PRAZO.has(projeto.status)
+                          ? `${resumoPrazo.responsavel ?? '—'} · ${resumoPrazo.textoTempo}`
+                          : '—'}
+                      </td>
+                      <td className="px-4 py-3 text-texto/75">
+                        {projeto.enviado_em ? formatarData(projeto.enviado_em) : 'Não enviado'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : modoLista === 'quadro' ? (
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+            {STATUS_QUADRO.map((st) => {
+              const col = projetosFiltrados.filter((p) => p.status === st);
+              return (
+                <div
+                  key={st}
+                  className="flex flex-col gap-2.5 rounded-[16px] border border-linha bg-nevoa/50 p-3"
+                >
+                  <div className="flex items-center justify-between border-b border-linha/70 pb-2">
+                    <SeloStatus status={st} />
+                    <span className="text-xs font-bold text-azul">{col.length}</span>
+                  </div>
+                  {col.length === 0 ? (
+                    <p className="py-4 text-center text-xs text-texto/55">Nenhum projeto</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {col.map((p) => {
+                        const resumoPrazo = prazosPorProjetoId.get(p.id);
+                        return (
+                          <Link
+                            key={p.id}
+                            to={`/admin/projetos/${p.id}`}
+                            className="block rounded-[12px] border border-linha bg-white p-3 hover:border-azul"
+                          >
+                            <p className="font-mono text-xs font-bold text-azul">
+                              {exibirCodigoProjeto(p.codigo)}
+                            </p>
+                            <p className="mt-0.5 text-sm font-bold text-texto">
+                              {p.nome || 'Sem nome'}
+                            </p>
+                            <p className="mt-1 text-xs text-texto/70">
+                              {p.cidade}/{p.uf} ·{' '}
+                              {p.potenciaModulosKwp > 0
+                                ? `${formatarNumero(p.potenciaModulosKwp, 2)} kWp`
+                                : '—'}
+                            </p>
+                            {resumoPrazo?.responsavel && (
+                              <p className="mt-1 text-xs font-medium text-azul">
+                                Com {resumoPrazo.responsavel} · {resumoPrazo.textoTempo}
+                              </p>
+                            )}
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {projetosFiltrados.map((projeto) => {
@@ -643,13 +1193,13 @@ export function ProjetosAdminPage() {
                       {resumoPrazo && !STATUS_SEM_PRAZO.has(projeto.status) && (
                         <>
                           {resumoPrazo.responsavel && (
-                            <span className="inline-flex items-center rounded-full border border-linha bg-nevoa px-2.5 py-0.5 text-[11px] font-semibold text-texto">
-                              Com: {resumoPrazo.responsavel} · {resumoPrazo.textoTempo}
+                            <span className="inline-flex items-center rounded-full border border-linha bg-nevoa px-2.5 py-0.5 text-xs font-semibold text-texto">
+                              Com: {resumoPrazo.responsavel} · na etapa {resumoPrazo.textoTempo}
                             </span>
                           )}
                           {resumoPrazo.textoSituacao && (
                             <span
-                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                                 resumoPrazo.situacao === 'atrasado'
                                   ? 'border border-red-300 bg-red-50 text-red-800'
                                   : resumoPrazo.situacao === 'vence_em_breve'
@@ -705,19 +1255,19 @@ export function ProjetosAdminPage() {
                           ? `${formatarNumero(projeto.potenciaModulosKwp, 2)} kWp`
                           : '—'}
                       </p>
-                      <p className="text-[11px] text-texto/65">potência módulos</p>
+                      <p className="text-xs text-texto/65">potência módulos</p>
                     </div>
                     <div>
                       <p className="truncate text-sm font-semibold text-texto">
                         {projeto.cidade ? `${projeto.cidade}/${projeto.uf}` : '—'}
                       </p>
-                      <p className="text-[11px] text-texto/65">cidade</p>
+                      <p className="text-xs text-texto/65">cidade</p>
                     </div>
                     <div>
                       <p className="text-sm font-semibold text-texto">
                         {projeto.enviado_em ? formatarData(projeto.enviado_em) : 'Não enviado'}
                       </p>
-                      <p className="text-[11px] text-texto/65">data de envio</p>
+                      <p className="text-xs text-texto/65">data de envio</p>
                     </div>
                   </div>
 
