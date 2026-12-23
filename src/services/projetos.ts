@@ -303,14 +303,23 @@ export async function buscarCepViaCep(cep: string): Promise<ViaCepResposta | nul
   return data;
 }
 
+export interface EnderecoReversoNominatim {
+  logradouro: string | null;
+  numero: string | null;
+  bairro: string | null;
+  cidade: string | null;
+  uf: string | null;
+  cep: string | null;
+}
+
 export async function geocodificarReversoNominatim(
   latitude: number,
   longitude: number,
-): Promise<{ cidade: string | null; uf: string | null } | null> {
+): Promise<EnderecoReversoNominatim | null> {
   try {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 3500);
-    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(String(latitude))}&lon=${encodeURIComponent(String(longitude))}&zoom=12&addressdetails=1`;
+    const url = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${encodeURIComponent(String(latitude))}&lon=${encodeURIComponent(String(longitude))}&zoom=18&addressdetails=1`;
     const response = await fetch(url, {
       headers: { Accept: 'application/json' },
       signal: controller.signal,
@@ -319,17 +328,33 @@ export async function geocodificarReversoNominatim(
     if (!response.ok) return null;
     const data = (await response.json()) as {
       address?: {
+        road?: string;
+        pedestrian?: string;
+        footway?: string;
+        house_number?: string;
+        suburb?: string;
+        neighbourhood?: string;
+        quarter?: string;
         city?: string;
         town?: string;
         municipality?: string;
         village?: string;
         state?: string;
+        postcode?: string;
+        'ISO3166-2-lvl4'?: string;
       };
     };
     const addr = data.address;
     if (!addr) return null;
+    const logradouro = addr.road || addr.pedestrian || addr.footway || null;
+    const numero = addr.house_number || null;
+    const bairro = addr.suburb || addr.neighbourhood || addr.quarter || null;
     const cidade = addr.city || addr.town || addr.municipality || addr.village || null;
-    return { cidade, uf: addr.state ?? null };
+    const isoUf = addr['ISO3166-2-lvl4'];
+    const uf =
+      isoUf && isoUf.startsWith('BR-') ? isoUf.slice(3).toUpperCase() : (addr.state ?? null);
+    const cep = addr.postcode ? addr.postcode.replace(/\D/g, '').slice(0, 8) : null;
+    return { logradouro, numero, bairro, cidade, uf, cep };
   } catch {
     return null;
   }

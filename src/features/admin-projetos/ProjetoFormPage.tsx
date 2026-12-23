@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatarDocumento, limparDocumento } from '@/domain/documento';
+import { aplicarMascaraComCursor, formatarUcDigitada } from '@/domain/mascaras';
 import {
   classificarItemHistorico,
   exibirCodigoProjeto,
@@ -91,6 +92,7 @@ import {
   marcarVisto,
   montarLinkWhatsAppEngenheiro,
   obterProjetoDetalhe,
+  type EnderecoReversoNominatim,
   type ItemProjetoInput,
   type ProjetoSalvarPayload,
 } from '@/services/projetos';
@@ -241,6 +243,13 @@ export function ProjetoFormPage() {
   const [responsavelPrazo, setResponsavelPrazo] = useState('');
   const [motivoAjustePrazo, setMotivoAjustePrazo] = useState('');
   const [salvandoAjustePrazo, setSalvandoAjustePrazo] = useState(false);
+
+  // Sugestão de endereço vinda do pino no mapa e controle de busca automática de CEP
+  const [enderecoSugeridoMapa, setEnderecoSugeridoMapa] = useState<EnderecoReversoNominatim | null>(
+    null,
+  );
+  const [avisoCidadeMapa, setAvisoCidadeMapa] = useState<string | null>(null);
+  const ultimoCepBuscadoRef = useRef<string>('');
 
   const projetoJaEnviado = Boolean(detalhe?.projeto && detalhe.projeto.status !== 'rascunho');
 
@@ -763,12 +772,31 @@ export function ProjetoFormPage() {
     }
   }
 
-  async function handleCepBlur() {
-    setErroCepConsulta(null);
-    validarCampoAoSair('cep');
-    const digitos = limparDigitos(cep);
-    if (digitos.length !== 8 || !online) return;
+  function aplicarInputComMascara(
+    e: React.ChangeEvent<HTMLInputElement>,
+    formatador: (valor: string) => string,
+    setter: (valor: string) => void,
+    ehSignificativo?: (char: string) => boolean,
+  ) {
+    const input = e.target;
+    const { valor, cursor } = aplicarMascaraComCursor(
+      input.value,
+      input.selectionStart,
+      formatador,
+      ehSignificativo,
+    );
+    setter(valor);
+    window.requestAnimationFrame(() => {
+      if (document.activeElement === input) {
+        input.setSelectionRange(cursor, cursor);
+      }
+    });
+  }
 
+  async function consultarCepPorDigitos(digitos: string) {
+    if (digitos.length !== 8 || !online) return;
+    ultimoCepBuscadoRef.current = digitos;
+    setErroCepConsulta(null);
     setBuscandoCep(true);
     try {
       const dados = await buscarCepViaCep(digitos);
@@ -783,12 +811,64 @@ export function ProjetoFormPage() {
       toast.success(
         dados.logradouro
           ? 'Endereço preenchido pelo CEP.'
-          : 'Cidade e UF preenchidas pelo CEP. Complete o restante manualmente.',
+          : 'CEP geral da cidade: Cidade e UF preenchidas. Complete o restante manualmente.',
       );
     } catch {
       setErroCepConsulta('Não foi possível consultar o CEP. Preencha o endereço manualmente.');
     } finally {
       setBuscandoCep(false);
+    }
+  }
+
+  async function handleCepBlur() {
+    setErroCepConsulta(null);
+    validarCampoAoSair('cep');
+    const digitos = limparDigitos(cep);
+    if (digitos.length !== 8 || !online || digitos === ultimoCepBuscadoRef.current) return;
+    await consultarCepPorDigitos(digitos);
+  }
+
+  async function handleMapaCoordenadasAlteradas(lat: number, lng: number) {
+    setLatitude(lat);
+    setLongitude(lng);
+    if (!online) return;
+
+    const rev = await geocodificarReversoNominatim(lat, lng);
+    if (!rev) return;
+
+    const cidadeAtualNorm = cidade.trim().toLowerCase();
+    const cidadeEncNorm = (rev.cidade ?? '').trim().toLowerCase();
+    if (cidadeAtualNorm && cidadeEncNorm && cidadeAtualNorm !== cidadeEncNorm) {
+      setAvisoCidadeMapa(
+        `Atenção: o ponto marcado parece estar em ${rev.cidade}, diferente da cidade informada (${cidade}).`,
+      );
+    } else {
+      setAvisoCidadeMapa(null);
+    }
+
+    // Preenche campos vazios automaticamente (número é apenas sugestão se vazio)
+    if (!logradouro.trim() && rev.logradouro) setLogradouro(rev.logradouro);
+    if (!bairro.trim() && rev.bairro) setBairro(rev.bairro);
+    if (!cidade.trim() && rev.cidade) setCidade(rev.cidade);
+    if (!uf.trim() && rev.uf) setUf(rev.uf);
+    if (!limparDigitos(cep) && rev.cep) {
+      ultimoCepBuscadoRef.current = rev.cep;
+      setCep(formatarCep(rev.cep));
+    }
+
+    // Verifica se há diferenças em campos já preenchidos (ou sugestão de número)
+    const temConflito = Boolean(
+      (rev.logradouro && logradouro.trim() && rev.logradouro.toLowerCase() !== logradouro.trim().toLowerCase()) ||
+        (rev.bairro && bairro.trim() && rev.bairro.toLowerCase() !== bairro.trim().toLowerCase()) ||
+        (rev.cidade && cidade.trim() && rev.cidade.toLowerCase() !== cidade.trim().toLowerCase()) ||
+        (rev.cep && limparDigitos(cep) && rev.cep !== limparDigitos(cep)) ||
+        (rev.numero && rev.numero !== numero.trim()),
+    );
+
+    if (temConflito) {
+      setEnderecoSugeridoMapa(rev);
+    } else {
+      setEnderecoSugeridoMapa(null);
     }
   }
 
@@ -1485,10 +1565,21 @@ export function ProjetoFormPage() {
               label={tipoPessoa === 'juridica' ? 'CNPJ' : 'CPF'}
               obrigatorio
               erro={errosPorCampo.get('documento')}
-              dica="Apenas números; os dígitos verificadores são validados automaticamente."
-              inputMode="numeric"
+              dica={
+                tipoPessoa === 'juridica'
+                  ? 'Aceita CNPJ numérico e alfanumérico (Receita Federal).'
+                  : 'Apenas números; os dígitos verificadores são validados automaticamente.'
+              }
+              inputMode={tipoPessoa === 'juridica' ? 'text' : 'numeric'}
               value={documento}
-              onChange={(e) => setDocumento(formatarDocumento(e.target.value, tipoPessoa))}
+              onChange={(e) =>
+                aplicarInputComMascara(
+                  e,
+                  (v) => formatarDocumento(v, tipoPessoa),
+                  setDocumento,
+                  tipoPessoa === 'juridica' ? (c) => /[a-zA-Z0-9]/.test(c) : (c) => /\d/.test(c),
+                )
+              }
               onBlur={() => validarCampoAoSair('documento')}
               placeholder={tipoPessoa === 'juridica' ? '00.000.000/0001-00' : '000.000.000-00'}
             />
@@ -1523,10 +1614,12 @@ export function ProjetoFormPage() {
               id="telefone"
               label="Telefone / WhatsApp (opcional)"
               erro={errosPorCampo.get('telefone')}
-              dica="Opcional. Número com DDD para contato ou agendamento de vistoria."
-              inputMode="numeric"
+              dica="Opcional. Fixo (10 dígitos) ou celular (11 dígitos) com DDD."
+              inputMode="tel"
               value={telefone}
-              onChange={(e) => setTelefone(formatarTelefone(e.target.value))}
+              onChange={(e) =>
+                aplicarInputComMascara(e, formatarTelefone, setTelefone, (c) => /\d/.test(c))
+              }
               onBlur={() => validarCampoAoSair('telefone')}
               placeholder="(49) 99999-0000 (opcional)"
             />
@@ -1542,9 +1635,16 @@ export function ProjetoFormPage() {
               obrigatorio
               erro={errosPorCampo.get('numero_uc')}
               dica="Código da unidade consumidora (aceita pontos e hífen)."
-              inputMode="text"
+              inputMode="decimal"
               value={numeroUc}
-              onChange={(e) => setNumeroUc(e.target.value)}
+              onChange={(e) =>
+                aplicarInputComMascara(
+                  e,
+                  formatarUcDigitada,
+                  setNumeroUc,
+                  (c) => /[\d.-]/.test(c),
+                )
+              }
               onBlur={() => validarCampoAoSair('numero_uc')}
               placeholder="0.000.000.000-00"
             />
@@ -1612,10 +1712,28 @@ export function ProjetoFormPage() {
                   erro={errosPorCampo.get('cep')}
                   inputMode="numeric"
                   value={cep}
-                  onChange={(e) => setCep(formatarCep(e.target.value))}
+                  onChange={(e) => {
+                    const input = e.target;
+                    const { valor, cursor } = aplicarMascaraComCursor(
+                      input.value,
+                      input.selectionStart,
+                      formatarCep,
+                      (c) => /\d/.test(c),
+                    );
+                    setCep(valor);
+                    window.requestAnimationFrame(() => {
+                      if (document.activeElement === input) {
+                        input.setSelectionRange(cursor, cursor);
+                      }
+                    });
+                    const dig = limparDigitos(valor);
+                    if (dig.length === 8 && dig !== ultimoCepBuscadoRef.current) {
+                      void consultarCepPorDigitos(dig);
+                    }
+                  }}
                   onBlur={() => void handleCepBlur()}
                   placeholder="Ex.: 89560-010"
-                  dica={buscandoCep ? 'Consultando ViaCEP...' : 'Preenche o endereço automaticamente'}
+                  dica={buscandoCep ? 'Consultando ViaCEP...' : 'Busca automática ao completar 8 dígitos'}
                 />
               </div>
 
@@ -1703,14 +1821,92 @@ export function ProjetoFormPage() {
               </p>
             )}
 
+            {avisoCidadeMapa && (
+              <div
+                role="status"
+                className="flex items-start gap-2 rounded-[12px] border border-sol bg-sol-claro px-3.5 py-2.5 text-xs font-medium text-texto"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-azul" />
+                <span>{avisoCidadeMapa}</span>
+              </div>
+            )}
+
+            {enderecoSugeridoMapa && (
+              <div className="rounded-[12px] border border-azul/30 bg-nevoa p-3.5 text-xs">
+                <p className="font-bold text-azul">
+                  Endereço encontrado para o ponto marcado no mapa
+                </p>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div className="rounded-[10px] border border-linha bg-white p-2.5">
+                    <p className="font-semibold text-texto/65">Atual no cadastro</p>
+                    <p className="mt-1 text-texto">
+                      {[logradouro, numero, bairro, cidade && uf ? `${cidade}/${uf}` : cidade]
+                        .filter(Boolean)
+                        .join(', ') || 'Não preenchido'}
+                    </p>
+                  </div>
+                  <div className="rounded-[10px] border border-azul/30 bg-white p-2.5">
+                    <p className="font-semibold text-azul">Encontrado no mapa</p>
+                    <p className="mt-1 text-texto">
+                      {[
+                        enderecoSugeridoMapa.logradouro,
+                        enderecoSugeridoMapa.numero
+                          ? `${enderecoSugeridoMapa.numero} (sugestão)`
+                          : null,
+                        enderecoSugeridoMapa.bairro,
+                        enderecoSugeridoMapa.cidade && enderecoSugeridoMapa.uf
+                          ? `${enderecoSugeridoMapa.cidade}/${enderecoSugeridoMapa.uf}`
+                          : enderecoSugeridoMapa.cidade,
+                      ]
+                        .filter(Boolean)
+                        .join(', ')}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <Botao
+                    type="button"
+                    tamanho="sm"
+                    onClick={() => {
+                      if (enderecoSugeridoMapa.logradouro) {
+                        setLogradouro(enderecoSugeridoMapa.logradouro);
+                      }
+                      if (enderecoSugeridoMapa.bairro) setBairro(enderecoSugeridoMapa.bairro);
+                      if (enderecoSugeridoMapa.cidade) setCidade(enderecoSugeridoMapa.cidade);
+                      if (enderecoSugeridoMapa.uf) setUf(enderecoSugeridoMapa.uf);
+                      if (enderecoSugeridoMapa.cep) {
+                        ultimoCepBuscadoRef.current = enderecoSugeridoMapa.cep;
+                        setCep(formatarCep(enderecoSugeridoMapa.cep));
+                      }
+                      if (enderecoSugeridoMapa.numero && !numero.trim()) {
+                        setNumero(enderecoSugeridoMapa.numero);
+                      }
+                      setEnderecoSugeridoMapa(null);
+                      setAvisoCidadeMapa(null);
+                      toast.success('Endereço atualizado a partir do mapa.');
+                    }}
+                  >
+                    Aplicar endereço encontrado
+                  </Botao>
+                  <Botao
+                    type="button"
+                    tamanho="sm"
+                    variante="secundario"
+                    onClick={() => setEnderecoSugeridoMapa(null)}
+                  >
+                    Manter atual
+                  </Botao>
+                </div>
+              </div>
+            )}
+
             <MapaLocalizacao
               latitude={latitude}
               longitude={longitude}
               enderecoParaBusca={enderecoParaBusca}
               demarcacoes={demarcacoes}
               onChange={({ latitude: lat, longitude: lng }) => {
-                setLatitude(lat);
-                setLongitude(lng);
+                void handleMapaCoordenadasAlteradas(lat, lng);
               }}
               onChangeDemarcacoes={setDemarcacoes}
             />

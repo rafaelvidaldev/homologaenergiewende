@@ -56,5 +56,15 @@ describe('documento (CPF e CNPJ)', () => {
   it('mascara CPF e CNPJ para listagens', () => {
     expect(mascararDocumento('12345678909', 'fisica')).toBe('***.456.789-**');
     expect(mascararDocumento('11222333000181', 'juridica')).toBe('**.222.333/****-**');
+    expect(mascararDocumento('12ABC34501DE35', 'juridica')).toBe('**.ABC.345/****-**');
+  });
+
+  it('valida e formata CNPJ alfanumérico conforme regra da Receita Federal', () => {
+    expect(validarCnpj('12.ABC.345/01DE-35')).toBe(true);
+    expect(validarCnpj('12abc34501de35')).toBe(true);
+    expect(validarCnpj('12.ABC.345/01DE-36')).toBe(false);
+    expect(validarCnpj('AAAAAAAAAAAA00')).toBe(false);
+    expect(formatarCnpj('12abc34501de35')).toBe('12.ABC.345/01DE-35');
+    expect(validarDocumento('12.ABC.345/01DE-35', 'juridica')).toBe(true);
   });
 });

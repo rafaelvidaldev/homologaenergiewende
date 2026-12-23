@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatarData, formatarDataHora, LABEL_STATUS_HOMOLOGACAO } from '@/domain/formatadores';
+import { protegerCelulaPlanilha } from '@/domain/seguranca';
 import type { StatusHomologacao } from '@/domain/types';
 import { queryKeys } from '@/lib/queryKeys';
 import {
@@ -185,9 +186,11 @@ export function LgpdAdminPage() {
       } else {
         mime = 'text/csv;charset=utf-8';
         const titular = (dados.titular ?? {}) as Record<string, unknown>;
-        const linhas = Object.entries(titular).map(
-          ([k, v]) => `"${k}","${String(v ?? '').replace(/"/g, '""')}"`,
-        );
+        const linhas = Object.entries(titular).map(([k, v]) => {
+          const campoSeguro = protegerCelulaPlanilha(k).replace(/"/g, '""');
+          const valorSeguro = protegerCelulaPlanilha(v == null ? '' : String(v)).replace(/"/g, '""');
+          return `"${campoSeguro}","${valorSeguro}"`;
+        });
         conteudo = ['"campo","valor"', ...linhas].join('\n');
       }
 

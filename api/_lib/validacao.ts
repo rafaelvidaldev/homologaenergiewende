@@ -28,28 +28,32 @@ function validarCpf(valor: unknown): boolean {
 }
 
 function validarCnpj(valor: unknown): boolean {
-  const digits = limparDigitos(valor);
-  if (digits.length !== 14) return false;
-  if (/^(\d)\1{13}$/.test(digits)) return false;
+  const limpo = String(valor ?? '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  if (limpo.length !== 14) return false;
+  if (!/^[A-Z0-9]{12}\d{2}$/.test(limpo)) return false;
+  if (/^(.)\1{13}$/.test(limpo)) return false;
 
   const pesos1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
   const pesos2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+  const valorChar = (ch: string) => ch.charCodeAt(0) - 48;
 
   let soma = 0;
   for (let i = 0; i < 12; i++) {
-    soma += Number(digits[i]) * (pesos1[i] ?? 0);
+    soma += valorChar(limpo[i] ?? '0') * (pesos1[i] ?? 0);
   }
   let resto = soma % 11;
   const digito1 = resto < 2 ? 0 : 11 - resto;
-  if (digito1 !== Number(digits[12])) return false;
+  if (digito1 !== Number(limpo[12])) return false;
 
   soma = 0;
   for (let i = 0; i < 13; i++) {
-    soma += Number(digits[i]) * (pesos2[i] ?? 0);
+    soma += valorChar(limpo[i] ?? '0') * (pesos2[i] ?? 0);
   }
   resto = soma % 11;
   const digito2 = resto < 2 ? 0 : 11 - resto;
-  return digito2 === Number(digits[13]);
+  return digito2 === Number(limpo[13]);
 }
 
 function normalizarDataIso(valor: unknown): string {
