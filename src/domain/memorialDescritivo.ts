@@ -850,8 +850,7 @@ export function gerarMemorialDescritivoHtml(
   </section>
 
   <footer class="rodape">
-    Dados pessoais de uso exclusivo para homologação. EnergieWende — Eletrovan Ltda. · Videira/SC · (49) 3566-2831<br />
-    Homologa EnergieWende · Desenvolvido por ApexCode (www.apexcode.dev.br)
+    Dados pessoais de uso exclusivo para homologação. EnergieWende — Eletrovan Ltda. · Videira/SC · (49) 3566-2831
   </footer>
 </body>
 </html>`;

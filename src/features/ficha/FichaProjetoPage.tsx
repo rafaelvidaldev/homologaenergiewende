@@ -1393,9 +1393,6 @@ export function FichaProjetoPage() {
             <strong>EnergieWende — Eletrovan Ltda.</strong> · Videira/SC · (49) 3566-2831 · Dados
             pessoais de uso exclusivo para homologação na Celesc.
           </p>
-          <p className="mt-0.5">
-            Homologa EnergieWende · Desenvolvido por ApexCode (www.apexcode.dev.br)
-          </p>
         </footer>
       </div>
 

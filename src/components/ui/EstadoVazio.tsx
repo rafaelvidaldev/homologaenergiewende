@@ -40,20 +40,6 @@ export function Rodape() {
       <div className="mx-auto max-w-6xl px-4">
         <p>Dados pessoais de uso exclusivo para homologação. EnergieWende — (49) 3566-2831</p>
         <p className="mt-1">
-          Desenvolvido por{' '}
-          <a
-            href="https://www.apexcode.dev.br/"
-            target="_blank"
-            rel="noreferrer"
-            className="font-medium text-azul hover:underline"
-          >
-            ApexCode
-          </a>{' '}
-          ·{' '}
-          <a href="mailto:contato@apexcode.dev.br" className="hover:underline">
-            contato@apexcode.dev.br
-          </a>{' '}
-          ·{' '}
           <Link to="/privacidade" className="font-medium text-azul hover:underline">
             Aviso de privacidade
           </Link>
