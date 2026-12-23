@@ -56,7 +56,7 @@ import { Botao } from '@/components/ui/Botao';
 
 // Centro padrão: Videira / SC
 const CENTRO_PADRAO: [number, number] = [-27.0086, -51.1518];
-const ZOOM_NATIVO_IMAGEM = 19;
+const ZOOM_NATIVO_IMAGEM = 18;
 const PALETA_CORES_AREA = ['#0B1E6D', '#FFC400', '#15803D', '#7C3AED', '#EA580C', '#0284C7'];
 
 const PRESETS_PLACA: { label: string; larguraM: number; alturaM: number }[] = [
@@ -342,17 +342,19 @@ export function MapaLocalizacao({
 
     const map = L.map(el, {
       center: latitude != null && longitude != null ? [latitude, longitude] : CENTRO_PADRAO,
-      zoom: latitude != null && longitude != null ? 19 : 14,
+      zoom: latitude != null && longitude != null ? 18 : 14,
       maxZoom: 22,
       scrollWheelZoom: true,
     });
 
-    const hibrido = L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+    const hibrido = L.tileLayer('https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+      subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
       attribution: 'Map data &copy; Google',
       maxNativeZoom: ZOOM_NATIVO_IMAGEM,
       maxZoom: 22,
     });
-    const satelite = L.tileLayer('https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
+    const satelite = L.tileLayer('https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
+      subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
       attribution: 'Imagery &copy; Google',
       maxNativeZoom: ZOOM_NATIVO_IMAGEM,
       maxZoom: 22,
@@ -365,7 +367,8 @@ export function MapaLocalizacao({
         maxZoom: 22,
       },
     );
-    const ruas = L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
+    const ruas = L.tileLayer('https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
+      subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
       attribution: 'Map data &copy; Google',
       maxNativeZoom: ZOOM_NATIVO_IMAGEM,
       maxZoom: 22,
@@ -598,8 +601,8 @@ export function MapaLocalizacao({
     if (!map) return;
     if (!jaCentralizouInicialRef.current && latitude != null && longitude != null) {
       jaCentralizouInicialRef.current = true;
-      map.setView([latitude, longitude], 19, { animate: false });
-      setZoomAtual(19);
+      map.setView([latitude, longitude], 18, { animate: false });
+      setZoomAtual(18);
       window.setTimeout(() => map.invalidateSize(), 150);
     }
   }, [latitude, longitude]);
