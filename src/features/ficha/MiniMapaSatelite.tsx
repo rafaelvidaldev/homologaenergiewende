@@ -11,7 +11,11 @@ import {
   Tooltip,
 } from 'react-leaflet';
 import { formatarNumero } from '@/domain/formatadores';
-import { CORES_DEMARCACAO, type DemarcacaoMapa } from '@/domain/geometria';
+import {
+  CORES_DEMARCACAO,
+  gerarArranjoPlacas,
+  type DemarcacaoMapa,
+} from '@/domain/geometria';
 
 const ICONE_PINO = L.divIcon({
   className: 'ew-map-pin',
@@ -88,14 +92,52 @@ export function MiniMapaSatelite({
 
           {demarcacoes.map((dem) => {
             const cor = CORES_DEMARCACAO[dem.categoria];
+            const stroke = dem.cor ?? cor.stroke;
+            const fill = dem.cor ?? cor.fill;
+            if (dem.placas && dem.coordenadas.length >= 3) {
+              const centroLat =
+                dem.coordenadas.reduce((s, p) => s + p[0], 0) / dem.coordenadas.length;
+              const centroLng =
+                dem.coordenadas.reduce((s, p) => s + p[1], 0) / dem.coordenadas.length;
+              const arranjo = gerarArranjoPlacas([centroLat, centroLng], dem.placas);
+              return (
+                <Polygon
+                  key={dem.id}
+                  positions={arranjo.contorno}
+                  pathOptions={{
+                    color: '#FFC400',
+                    fillColor: '#0B1E6D',
+                    fillOpacity: 0.2,
+                    weight: 2,
+                  }}
+                >
+                  <Tooltip sticky>
+                    {dem.rotulo} ({arranjo.totalPlacas} placas ·{' '}
+                    {formatarNumero(arranjo.areaTotalM2, 1)} m²)
+                  </Tooltip>
+                  {arranjo.placas.map((placa, idx) => (
+                    <Polygon
+                      key={`${dem.id}-p-${idx}`}
+                      positions={placa}
+                      pathOptions={{
+                        color: '#93C5FD',
+                        fillColor: '#0B1E6D',
+                        fillOpacity: 0.72,
+                        weight: 1,
+                      }}
+                    />
+                  ))}
+                </Polygon>
+              );
+            }
             if (dem.tipo === 'poligono' && dem.coordenadas.length >= 3) {
               return (
                 <Polygon
                   key={dem.id}
                   positions={dem.coordenadas}
                   pathOptions={{
-                    color: cor.stroke,
-                    fillColor: cor.fill,
+                    color: stroke,
+                    fillColor: fill,
                     fillOpacity: 0.3,
                     weight: 2.5,
                   }}
