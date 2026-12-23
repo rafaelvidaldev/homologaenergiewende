@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
@@ -85,17 +85,19 @@ const ICONE_PINO = L.divIcon({
   iconAnchor: [11, 11],
 });
 
-function criarIconeVertice(selecionado: boolean) {
-  const bg = selecionado ? '#FFC400' : '#ffffff';
-  const border = '#0B1E6D';
-  const size = selecionado ? 20 : 18;
-  return L.divIcon({
-    className: 'ew-map-vertex',
-    html: `<div style="width:${size}px;height:${size}px;border-radius:9999px;background:${bg};border:3px solid ${border};box-shadow:0 2px 6px rgba(0,0,0,0.45);cursor:grab;"></div>`,
-    iconSize: [size, size],
-    iconAnchor: [size / 2, size / 2],
-  });
-}
+const ICONE_VERTICE = L.divIcon({
+  className: 'ew-map-vertex',
+  html: `<div style="width:18px;height:18px;border-radius:9999px;background:#ffffff;border:3px solid #0B1E6D;box-shadow:0 2px 6px rgba(0,0,0,0.45);cursor:grab;"></div>`,
+  iconSize: [18, 18],
+  iconAnchor: [9, 9],
+});
+
+const ICONE_VERTICE_SELECIONADO = L.divIcon({
+  className: 'ew-map-vertex-selected',
+  html: `<div style="width:20px;height:20px;border-radius:9999px;background:#FFC400;border:3px solid #0B1E6D;box-shadow:0 2px 8px rgba(0,0,0,0.5);cursor:grab;"></div>`,
+  iconSize: [20, 20],
+  iconAnchor: [10, 10],
+});
 
 const ICONE_MEIO_ARESTA = L.divIcon({
   className: 'ew-map-midpoint',
@@ -112,6 +114,7 @@ const ICONE_MOVER_CENTRO = L.divIcon({
 });
 
 type ModoMapa =
+  | 'navegar'
   | 'marcador'
   | 'placas'
   | 'poligono_modulos'
@@ -150,6 +153,7 @@ function ControladorMapa({
   onClickMapa: (latlng: [number, number]) => void;
 }) {
   const map = useMap();
+  const jaCentralizouInicialRef = useRef(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -160,13 +164,22 @@ function ControladorMapa({
 
   useEffect(() => {
     const container = map.getContainer();
-    container.style.cursor = modo === 'marcador' ? '' : 'crosshair';
-    if (modo === 'marcador') {
+    container.style.cursor = modo === 'navegar' ? '' : 'crosshair';
+    if (modo === 'navegar' || modo === 'marcador') {
       map.doubleClickZoom.enable();
     } else {
       map.doubleClickZoom.disable();
     }
   }, [modo, map]);
+
+  // Centraliza automaticamente na primeira carga das coordenadas salvas (inclusive após fetch assíncrono)
+  useEffect(() => {
+    if (!jaCentralizouInicialRef.current && latitude != null && longitude != null) {
+      jaCentralizouInicialRef.current = true;
+      map.setView([latitude, longitude], 19, { animate: false });
+      onZoomChange(19);
+    }
+  }, [latitude, longitude, map, onZoomChange]);
 
   useEffect(() => {
     if (centralizarTrigger > 0 && latitude != null && longitude != null) {
@@ -189,7 +202,7 @@ function ControladorMapa({
   return null;
 }
 
-function obterMetaModo(modo: Exclude<ModoMapa, 'marcador' | 'placas'>): {
+function obterMetaModo(modo: Exclude<ModoMapa, 'navegar' | 'marcador' | 'placas'>): {
   tipo: TipoDemarcacao;
   categoria: CategoriaDemarcacao;
   rotuloPadrao: string;
@@ -211,8 +224,10 @@ function obterMetaModo(modo: Exclude<ModoMapa, 'marcador' | 'placas'>): {
 
 function instrucaoModo(modo: ModoMapa, qtdVertices: number, configPlacas: ConfigArranjoPlacas): string {
   switch (modo) {
+    case 'navegar':
+      return 'Navegação: clique em uma área/arranjo para editar vértices, mover e girar, ou arraste o pino azul.';
     case 'marcador':
-      return 'Clique no mapa para posicionar o pino, ou clique em qualquer área desenhada para editar vértices, mover e girar.';
+      return 'Posicionar pino: clique no local exato da instalação para definir as coordenadas.';
     case 'placas':
       return `Adicionar placas (${configPlacas.linhas}×${configPlacas.colunas} = ${configPlacas.linhas * configPlacas.colunas} placas): clique no telhado para posicionar o arranjo.`;
     case 'retangulo_modulos':
@@ -241,7 +256,7 @@ export function MapaLocalizacao({
   const [entradaColar, setEntradaColar] = useState('');
   const [buscandoEndereco, setBuscandoEndereco] = useState(false);
   const [ferramentasAbertas, setFerramentasAbertas] = useState(demarcacoes.length > 0);
-  const [modo, setModo] = useState<ModoMapa>('marcador');
+  const [modo, setModo] = useState<ModoMapa>(() => (latitude == null ? 'marcador' : 'navegar'));
   const [verticesAtuais, setVerticesAtuais] = useState<[number, number][]>([]);
   const [cursorMapa, setCursorMapa] = useState<[number, number] | null>(null);
   const [selecionadaId, setSelecionadaId] = useState<string | null>(null);
@@ -317,6 +332,7 @@ export function MapaLocalizacao({
 
   const concluirDesenho = useCallback(() => {
     if (
+      modo === 'navegar' ||
       modo === 'marcador' ||
       modo === 'ponto' ||
       modo === 'retangulo_modulos' ||
@@ -349,7 +365,7 @@ export function MapaLocalizacao({
     setVerticesAtuais([]);
     setSelecionadaId(nova.id);
     setVerticeSelecionadoIdx(null);
-    setModo('marcador');
+    setModo('navegar');
     toast.success('Demarcação salva no projeto.');
   }, [modo, verticesAtuais, demarcacoes, aplicarDemarcacoesComHistorico]);
 
@@ -393,13 +409,13 @@ export function MapaLocalizacao({
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
         e.preventDefault();
         refazerDemarcacao();
-      } else if (e.key === 'Enter' && modo !== 'marcador') {
+      } else if (e.key === 'Enter' && modo !== 'navegar' && modo !== 'marcador') {
         e.preventDefault();
         concluirDesenho();
       } else if (e.key === 'Escape') {
-        if (modo !== 'marcador') {
+        if (modo !== 'navegar') {
           setVerticesAtuais([]);
-          setModo('marcador');
+          setModo('navegar');
         } else if (selecionadaId) {
           setSelecionadaId(null);
           setVerticeSelecionadoIdx(null);
@@ -480,8 +496,16 @@ export function MapaLocalizacao({
   }
 
   function handleClickMapa(latlngRaw: [number, number]) {
+    if (modo === 'navegar') {
+      setSelecionadaId(null);
+      setVerticeSelecionadoIdx(null);
+      return;
+    }
+
     if (modo === 'marcador') {
       onChange({ latitude: latlngRaw[0], longitude: latlngRaw[1] });
+      setModo('navegar');
+      toast.success('Pino posicionado.');
       return;
     }
 
@@ -501,7 +525,7 @@ export function MapaLocalizacao({
       aplicarDemarcacoesComHistorico([...demarcacoes, nova]);
       setSelecionadaId(nova.id);
       setVerticeSelecionadoIdx(null);
-      setModo('marcador');
+      setModo('navegar');
       toast.success(`${arranjo.totalPlacas} placas adicionadas ao mapa.`);
       return;
     }
@@ -517,8 +541,7 @@ export function MapaLocalizacao({
       };
       aplicarDemarcacoesComHistorico([...demarcacoes, nova]);
       setSelecionadaId(nova.id);
-      toast.success('Ponto adicionado ao mapa. Clique novamente para adicionar outro ou em Selecionar / Pino para encerrar.');
-      toast.success('Ponto adicionado ao mapa.');
+      toast.success('Ponto adicionado. Clique para outro ou em "Selecionar" para encerrar.');
       return;
     }
 
@@ -540,7 +563,7 @@ export function MapaLocalizacao({
       setVerticesAtuais([]);
       setSelecionadaId(nova.id);
       setVerticeSelecionadoIdx(null);
-      setModo('marcador');
+      setModo('navegar');
       toast.success('Retângulo salvo no projeto.');
       return;
     }
@@ -550,7 +573,7 @@ export function MapaLocalizacao({
 
   function cancelarDesenho() {
     setVerticesAtuais([]);
-    setModo('marcador');
+    setModo('navegar');
   }
 
   function atualizarVerticeDemarcacao(
@@ -799,7 +822,8 @@ export function MapaLocalizacao({
             <div className="flex flex-wrap items-center gap-1.5">
               {(
                 [
-                  { id: 'marcador' as ModoMapa, label: 'Selecionar / Pino', icon: MapPin },
+                  { id: 'navegar' as ModoMapa, label: 'Selecionar', icon: Crosshair },
+                  { id: 'marcador' as ModoMapa, label: 'Posicionar pino', icon: MapPin },
                   { id: 'placas' as ModoMapa, label: 'Adicionar placas', icon: Grid2x2 },
                   { id: 'retangulo_modulos' as ModoMapa, label: 'Retângulo', icon: Square },
                   { id: 'poligono_modulos' as ModoMapa, label: 'Polígono telhado', icon: Pentagon },
@@ -814,7 +838,7 @@ export function MapaLocalizacao({
                   onClick={() => {
                     setModo(m);
                     setVerticesAtuais([]);
-                    if (m !== 'marcador') {
+                    if (m !== 'navegar') {
                       setSelecionadaId(null);
                       setVerticeSelecionadoIdx(null);
                     }
@@ -1012,29 +1036,32 @@ export function MapaLocalizacao({
                 )}
               </span>
 
-              {modo !== 'marcador' && (
+              {modo !== 'navegar' && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {modo !== 'ponto' && modo !== 'retangulo_modulos' && modo !== 'placas' && (
-                    <>
-                      <Botao
-                        type="button"
-                        variante="fantasma"
-                        tamanho="sm"
-                        disabled={verticesAtuais.length === 0}
-                        onClick={() => setVerticesAtuais((prev) => prev.slice(0, -1))}
-                      >
-                        <Undo2 className="h-3.5 w-3.5" />
-                        Voltar ponto
-                      </Botao>
-                      <Botao type="button" tamanho="sm" onClick={concluirDesenho}>
-                        <Check className="h-3.5 w-3.5" />
-                        Concluir
-                      </Botao>
-                    </>
-                  )}
+                  {modo !== 'marcador' &&
+                    modo !== 'ponto' &&
+                    modo !== 'retangulo_modulos' &&
+                    modo !== 'placas' && (
+                      <>
+                        <Botao
+                          type="button"
+                          variante="fantasma"
+                          tamanho="sm"
+                          disabled={verticesAtuais.length === 0}
+                          onClick={() => setVerticesAtuais((prev) => prev.slice(0, -1))}
+                        >
+                          <Undo2 className="h-3.5 w-3.5" />
+                          Voltar ponto
+                        </Botao>
+                        <Botao type="button" tamanho="sm" onClick={concluirDesenho}>
+                          <Check className="h-3.5 w-3.5" />
+                          Concluir
+                        </Botao>
+                      </>
+                    )}
                   <Botao type="button" variante="secundario" tamanho="sm" onClick={cancelarDesenho}>
                     <X className="h-3.5 w-3.5" />
-                    Cancelar
+                    {modo === 'ponto' ? 'Encerrar' : 'Cancelar'}
                   </Botao>
                 </div>
               )}
@@ -1190,12 +1217,12 @@ export function MapaLocalizacao({
               onClickMapa={handleClickMapa}
             />
 
-            {/* Marcador principal arrastável */}
+            {/* Marcador principal arrastável (sempre ativo em navegar/marcador) */}
             {posicao && (
               <Marker
                 position={posicao}
                 icon={ICONE_PINO}
-                draggable={modo === 'marcador'}
+                draggable={modo === 'navegar' || modo === 'marcador'}
                 eventHandlers={{
                   dragend(e) {
                     const marker = e.target as L.Marker;
@@ -1217,37 +1244,40 @@ export function MapaLocalizacao({
               const selecionadaAtual = selecionadaId === dem.id;
               const coordsRender =
                 selecionadaAtual && previewCoordsEdicao ? previewCoordsEdicao : dem.coordenadas;
+              const podeSelecionar = modo === 'navegar';
 
               if (dem.placas && coordsRender.length >= 3) {
                 const centro = calcularCentroide(coordsRender);
                 const arranjo = gerarArranjoPlacas(centro, dem.placas);
                 return (
-                  <Polygon
-                    key={dem.id}
-                    positions={arranjo.contorno}
-                    interactive={modo === 'marcador'}
-                    pathOptions={{
-                      color: selecionadaAtual ? '#FFC400' : '#0B1E6D',
-                      fillColor: '#0B1E6D',
-                      fillOpacity: 0.12,
-                      weight: selecionadaAtual ? 3 : 2,
-                    }}
-                    eventHandlers={{
-                      click() {
-                        setSelecionadaId(dem.id);
-                        setVerticeSelecionadoIdx(null);
-                      },
-                    }}
-                  >
-                    <Tooltip sticky>
-                      {dem.rotulo} ({arranjo.totalPlacas} placas ·{' '}
-                      {formatarNumero(arranjo.areaTotalM2, 1)} m²)
-                    </Tooltip>
+                  <Fragment key={dem.id}>
+                    <Polygon
+                      positions={arranjo.contorno}
+                      interactive={podeSelecionar}
+                      pathOptions={{
+                        color: selecionadaAtual ? '#FFC400' : '#0B1E6D',
+                        fillColor: '#0B1E6D',
+                        fillOpacity: 0.12,
+                        weight: selecionadaAtual ? 3 : 2,
+                      }}
+                      eventHandlers={{
+                        click(e) {
+                          L.DomEvent.stopPropagation(e);
+                          setSelecionadaId(dem.id);
+                          setVerticeSelecionadoIdx(null);
+                        },
+                      }}
+                    >
+                      <Tooltip sticky>
+                        {dem.rotulo} ({arranjo.totalPlacas} placas ·{' '}
+                        {formatarNumero(arranjo.areaTotalM2, 1)} m²)
+                      </Tooltip>
+                    </Polygon>
                     {arranjo.placas.map((placa, idx) => (
                       <Polygon
                         key={`${dem.id}-p-${idx}`}
                         positions={placa}
-                        interactive={modo === 'marcador'}
+                        interactive={podeSelecionar}
                         pathOptions={{
                           color: selecionadaAtual ? '#FFC400' : '#93C5FD',
                           fillColor: '#0B1E6D',
@@ -1255,14 +1285,15 @@ export function MapaLocalizacao({
                           weight: 1,
                         }}
                         eventHandlers={{
-                          click() {
+                          click(e) {
+                            L.DomEvent.stopPropagation(e);
                             setSelecionadaId(dem.id);
                             setVerticeSelecionadoIdx(null);
                           },
                         }}
                       />
                     ))}
-                  </Polygon>
+                  </Fragment>
                 );
               }
 
@@ -1276,7 +1307,7 @@ export function MapaLocalizacao({
                   <Polygon
                     key={dem.id}
                     positions={coordsRender}
-                    interactive={modo === 'marcador'}
+                    interactive={podeSelecionar}
                     pathOptions={{
                       color: stroke,
                       fillColor: fill,
@@ -1284,7 +1315,8 @@ export function MapaLocalizacao({
                       weight: selecionadaAtual ? 3.5 : 2.5,
                     }}
                     eventHandlers={{
-                      click() {
+                      click(e) {
+                        L.DomEvent.stopPropagation(e);
                         setSelecionadaId(dem.id);
                         setVerticeSelecionadoIdx(null);
                       },
@@ -1300,6 +1332,7 @@ export function MapaLocalizacao({
                           key={`${dem.id}-lado-${idx}`}
                           center={lado.meio}
                           radius={1}
+                          interactive={false}
                           pathOptions={{ opacity: 0, fillOpacity: 0 }}
                         >
                           <Tooltip permanent direction="center">
@@ -1315,10 +1348,11 @@ export function MapaLocalizacao({
                   <Polyline
                     key={dem.id}
                     positions={coordsRender}
-                    interactive={modo === 'marcador'}
+                    interactive={podeSelecionar}
                     pathOptions={{ color: stroke, weight: selecionadaAtual ? 4 : 3 }}
                     eventHandlers={{
-                      click() {
+                      click(e) {
+                        L.DomEvent.stopPropagation(e);
                         setSelecionadaId(dem.id);
                         setVerticeSelecionadoIdx(null);
                       },
@@ -1336,11 +1370,12 @@ export function MapaLocalizacao({
                   <CircleMarker
                     key={dem.id}
                     center={coordsRender[0]}
-                    radius={7}
-                    interactive={modo === 'marcador'}
+                    radius={8}
+                    interactive={podeSelecionar}
                     pathOptions={{ color: stroke, fillColor: fill, fillOpacity: 0.9, weight: 2 }}
                     eventHandlers={{
-                      click() {
+                      click(e) {
+                        L.DomEvent.stopPropagation(e);
                         setSelecionadaId(dem.id);
                         setVerticeSelecionadoIdx(null);
                       },
@@ -1353,10 +1388,11 @@ export function MapaLocalizacao({
               return null;
             })}
 
-            {/* Alça central de mover toda a forma / arranjo de placas */}
+            {/* Alça central de mover toda a forma (position fixa durante drag para o Leaflet não perder o arraste) */}
             {selecionada && selecionada.coordenadas.length >= 2 && (
               <Marker
-                position={calcularCentroide(previewCoordsEdicao ?? selecionada.coordenadas)}
+                key={`move-${selecionada.id}`}
+                position={calcularCentroide(selecionada.coordenadas)}
                 icon={ICONE_MOVER_CENTRO}
                 draggable
                 eventHandlers={{
@@ -1379,26 +1415,30 @@ export function MapaLocalizacao({
               />
             )}
 
-            {/* Alças de vértices (arraste suave ao vivo + seleção no clique + exclusão no clique direito) e pontos médios (+) */}
+            {/* Alças de vértices com ícones constantes e position estável durante drag */}
             {selecionada &&
               !selecionada.placas &&
               (selecionada.tipo === 'poligono' || selecionada.tipo === 'linha') && (
                 <>
-                  {(previewCoordsEdicao ?? selecionada.coordenadas).map((coord, idx) => (
+                  {selecionada.coordenadas.map((coord, idx) => (
                     <Marker
                       key={`${selecionada.id}-v-${idx}`}
                       position={coord}
-                      icon={criarIconeVertice(verticeSelecionadoIdx === idx)}
+                      icon={
+                        verticeSelecionadoIdx === idx
+                          ? ICONE_VERTICE_SELECIONADO
+                          : ICONE_VERTICE
+                      }
                       draggable
                       eventHandlers={{
-                        click() {
+                        click(e) {
+                          L.DomEvent.stopPropagation(e);
                           setVerticeSelecionadoIdx(idx);
                         },
                         drag(e) {
                           const pos = (e.target as L.Marker).getLatLng();
-                          const base = previewCoordsEdicao ?? selecionada.coordenadas;
                           setPreviewCoordsEdicao(
-                            base.map((c, i) =>
+                            selecionada.coordenadas.map((c, i) =>
                               i === idx
                                 ? [Number(pos.lat.toFixed(6)), Number(pos.lng.toFixed(6))]
                                 : c,
@@ -1421,7 +1461,7 @@ export function MapaLocalizacao({
                   ))}
 
                   {calcularLados(
-                    previewCoordsEdicao ?? selecionada.coordenadas,
+                    selecionada.coordenadas,
                     selecionada.tipo === 'poligono',
                   ).map((lado, idx) => (
                     <Marker
@@ -1538,7 +1578,10 @@ export function MapaLocalizacao({
             )}
 
             {/* Prévia ao vivo ("rubber-band") do desenho em andamento (não intercepta cliques) */}
-            {verticesComCursor.length > 0 && modo !== 'marcador' && modo !== 'placas' && (
+            {verticesComCursor.length > 0 &&
+              modo !== 'navegar' &&
+              modo !== 'marcador' &&
+              modo !== 'placas' && (
               <>
                 {(ehPoligonoDesenho || modo === 'retangulo_modulos') &&
                 verticesComCursor.length >= 3 ? (
