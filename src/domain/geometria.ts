@@ -11,6 +11,7 @@ export interface DemarcacaoMapa {
   tipo: TipoDemarcacao;
   categoria: CategoriaDemarcacao;
   rotulo: string;
+  cor?: string;
   coordenadas: [number, number][]; // [lat, lng]
   areaM2?: number;
   distanciaM?: number;
@@ -107,4 +108,102 @@ export function calcularAreaMetrosQuadrados(pontos: readonly [number, number][])
   }
 
   return Math.round((Math.abs(soma) / 2) * 100) / 100;
+}
+
+export function criarRetanguloDeDoisPontos(
+  p1: [number, number],
+  p2: [number, number],
+): [number, number][] {
+  return [
+    [p1[0], p1[1]],
+    [p1[0], p2[1]],
+    [p2[0], p2[1]],
+    [p2[0], p1[1]],
+  ];
+}
+
+export function rotacionarPontos(
+  pontos: readonly [number, number][],
+  graus: number,
+): [number, number][] {
+  if (pontos.length < 2) return pontos.map((p) => [p[0], p[1]]);
+  let latMedia = 0;
+  let lngMedia = 0;
+  for (const [lat, lng] of pontos) {
+    latMedia += lat;
+    lngMedia += lng;
+  }
+  latMedia /= pontos.length;
+  lngMedia /= pontos.length;
+
+  const cosLat0 = Math.cos(paraRad(latMedia));
+  const rad = paraRad(graus);
+  const cosA = Math.cos(rad);
+  const sinA = Math.sin(rad);
+
+  return pontos.map(([lat, lng]) => {
+    const x = paraRad(lng - lngMedia) * RAIO_TERRA_M * cosLat0;
+    const y = paraRad(lat - latMedia) * RAIO_TERRA_M;
+    const xr = x * cosA - y * sinA;
+    const yr = x * sinA + y * cosA;
+    const novoLat = latMedia + (yr / RAIO_TERRA_M) * (180 / Math.PI);
+    const novoLng = lngMedia + (xr / (RAIO_TERRA_M * cosLat0)) * (180 / Math.PI);
+    return [Number(novoLat.toFixed(6)), Number(novoLng.toFixed(6))];
+  });
+}
+
+export function duplicarDemarcacao(
+  dem: DemarcacaoMapa,
+  novoId: string,
+  offsetDeg = 0.00004,
+): DemarcacaoMapa {
+  return {
+    ...dem,
+    id: novoId,
+    rotulo: `${dem.rotulo} (cópia)`,
+    coordenadas: dem.coordenadas.map(([lat, lng]) => [
+      Number((lat + offsetDeg).toFixed(6)),
+      Number((lng + offsetDeg).toFixed(6)),
+    ]),
+  };
+}
+
+export function calcularLados(
+  pontos: readonly [number, number][],
+  fechado: boolean,
+): { meio: [number, number]; metros: number }[] {
+  if (pontos.length < 2) return [];
+  const limite = fechado ? pontos.length : pontos.length - 1;
+  const lados: { meio: [number, number]; metros: number }[] = [];
+  for (let i = 0; i < limite; i++) {
+    const p1 = pontos[i]!;
+    const p2 = pontos[(i + 1) % pontos.length]!;
+    if (!p1 || !p2) continue;
+    lados.push({
+      meio: [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2],
+      metros: Math.round(calcularDistanciaEntrePontos(p1, p2) * 100) / 100,
+    });
+  }
+  return lados;
+}
+
+export function encontrarVerticeProximo(
+  ponto: [number, number],
+  demarcacoes: readonly DemarcacaoMapa[],
+  toleranciaMetros: number,
+  ignorarDemId?: string,
+): [number, number] | null {
+  let melhor: [number, number] | null = null;
+  let menorDist = toleranciaMetros;
+  for (const dem of demarcacoes) {
+    if (ignorarDemId && dem.id === ignorarDemId) continue;
+    for (const v of dem.coordenadas) {
+      const d = calcularDistanciaEntrePontos(ponto, v);
+      if (d <= menorDist) {
+        menorDist = d;
+        melhor = v;
+      }
+    }
+  }
+  return melhor;
 }

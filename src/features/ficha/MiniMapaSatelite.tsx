@@ -46,7 +46,7 @@ export function MiniMapaSatelite({
               <TileLayer
                 url="https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}"
                 attribution="Map data &copy; Google"
-                maxNativeZoom={20}
+                maxNativeZoom={18}
                 maxZoom={22}
               />
             </LayersControl.BaseLayer>
@@ -54,7 +54,15 @@ export function MiniMapaSatelite({
               <TileLayer
                 url="https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}"
                 attribution="Imagery &copy; Google"
-                maxNativeZoom={20}
+                maxNativeZoom={18}
+                maxZoom={22}
+              />
+            </LayersControl.BaseLayer>
+            <LayersControl.BaseLayer name="Satélite Esri (Alternativo)">
+              <TileLayer
+                url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+                attribution="Tiles &copy; Esri"
+                maxNativeZoom={18}
                 maxZoom={22}
               />
             </LayersControl.BaseLayer>
@@ -62,7 +70,15 @@ export function MiniMapaSatelite({
               <TileLayer
                 url="https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}"
                 attribution="Map data &copy; Google"
-                maxNativeZoom={20}
+                maxNativeZoom={18}
+                maxZoom={22}
+              />
+            </LayersControl.BaseLayer>
+            <LayersControl.BaseLayer name="OpenStreetMap">
+              <TileLayer
+                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                attribution="&copy; OpenStreetMap contributors"
+                maxNativeZoom={19}
                 maxZoom={22}
               />
             </LayersControl.BaseLayer>
