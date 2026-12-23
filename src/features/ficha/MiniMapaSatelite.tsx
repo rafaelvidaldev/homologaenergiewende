@@ -60,7 +60,8 @@ export function MiniMapaSatelite({
       offset: 12,
     });
 
-    map.on('load', () => {
+    map.on('style.load', () => {
+      if (map.getSource('formas-src')) return;
       const geo = construirGeoJsonDemarcacoes(demarcacoes);
 
       map.addSource('formas-src', { type: 'geojson', data: geo.formas });

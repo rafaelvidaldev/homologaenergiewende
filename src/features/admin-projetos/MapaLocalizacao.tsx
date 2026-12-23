@@ -428,7 +428,8 @@ export function MapaLocalizacao({
       jaCentralizouInicialRef.current = true;
     }
 
-    map.on('load', () => {
+    map.on('style.load', () => {
+      if (map.getSource('formas-src')) return;
       const geo = construirGeoJsonDemarcacoes(
         stateRef.current.demarcacoes,
         stateRef.current.selecionadaId,
@@ -839,6 +840,7 @@ export function MapaLocalizacao({
         ladosMarkers = calcularLados(coords, true).map((lado) =>
           new maplibregl.Marker({
             element: criarElEtiquetaLado(`${formatarNumero(lado.metros, 1)} m`),
+            offset: [0, -22],
           })
             .setLngLat(toLngLat(lado.meio))
             .addTo(map),
