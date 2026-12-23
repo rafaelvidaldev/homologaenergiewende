@@ -7,6 +7,8 @@ import OSM from 'ol/source/OSM';
 import XYZ from 'ol/source/XYZ';
 import { Circle as CircleStyle, Fill, Stroke, Style, Text } from 'ol/style';
 import {
+  calcularAreaMetrosQuadrados,
+  calcularCentroide,
   calcularLados,
   CORES_DEMARCACAO,
   gerarArranjoPlacas,
@@ -181,7 +183,14 @@ export function demarcacoesParaFeaturesOl(demarcacoes: DemarcacaoMapa[]): {
   return { formas, placas };
 }
 
-export function criarFuncaoEstiloFormaOl(getSelecionadaId: () => string | null) {
+export interface OpcoesEstiloFormaOl {
+  selecionadaId: string | null;
+  mostrarTodasMedidas?: boolean;
+  modoExcluirVertice?: boolean;
+  modoApagar?: boolean;
+}
+
+export function criarFuncaoEstiloFormaOl(getOpcoes: () => OpcoesEstiloFormaOl) {
   return (feature: Feature): Style | Style[] => {
     const dem = feature.get('dem') as DemarcacaoMapa | undefined;
     const geom = feature.getGeometry();
@@ -197,16 +206,46 @@ export function criarFuncaoEstiloFormaOl(getSelecionadaId: () => string | null) 
       });
     }
 
+    const opcoes = getOpcoes();
     const corBase = CORES_DEMARCACAO[dem.categoria];
-    const stroke = dem.cor ?? corBase.stroke;
-    const fill = dem.cor ?? corBase.fill;
-    const sel = dem.id === getSelecionadaId();
+    const stroke = opcoes.modoApagar ? '#DC2626' : (dem.cor ?? corBase.stroke);
+    const fill = opcoes.modoApagar ? '#FCA5A5' : (dem.cor ?? corBase.fill);
+    const sel = dem.id === opcoes.selecionadaId;
+    const exibirMedidas = sel || Boolean(opcoes.mostrarTodasMedidas);
 
     if (dem.placas) {
-      return new Style({
-        fill: new Fill({ color: hexParaRgba('#0B1E6D', sel ? 0.25 : 0.14) }),
-        stroke: new Stroke({ color: sel ? '#FFC400' : '#0B1E6D', width: sel ? 3 : 2 }),
-      });
+      const styles: Style[] = [
+        new Style({
+          fill: new Fill({ color: hexParaRgba(opcoes.modoApagar ? '#DC2626' : '#0B1E6D', sel ? 0.25 : 0.14) }),
+          stroke: new Stroke({
+            color: opcoes.modoApagar ? '#DC2626' : sel ? '#FFC400' : '#0B1E6D',
+            width: sel ? 3 : 2,
+          }),
+        }),
+      ];
+      if (exibirMedidas && geom instanceof Polygon) {
+        const ring = geom.getCoordinates()[0] ?? [];
+        const verts = ring.length > 1 ? ring.slice(0, -1).map(olParaLatLng) : [];
+        if (verts.length >= 3) {
+          const centro = calcularCentroide(verts);
+          const total = dem.placas.linhas * dem.placas.colunas;
+          styles.push(
+            new Style({
+              geometry: new Point(latLngParaOl(centro)),
+              text: new Text({
+                text: `${total} placas`,
+                font: '700 11px "Plus Jakarta Sans", system-ui, sans-serif',
+                fill: new Fill({ color: '#ffffff' }),
+                backgroundFill: new Fill({ color: 'rgba(11, 30, 109, 0.92)' }),
+                backgroundStroke: new Stroke({ color: '#FFC400', width: 1.2 }),
+                padding: [2, 6, 2, 6],
+              }),
+              zIndex: 55,
+            }),
+          );
+        }
+      }
+      return styles;
     }
 
     if (geom instanceof Polygon) {
@@ -217,24 +256,28 @@ export function criarFuncaoEstiloFormaOl(getSelecionadaId: () => string | null) 
         }),
       ];
 
-      if (sel) {
-        const ring = geom.getCoordinates()[0] ?? [];
-        const vertices = ring.length > 1 ? ring.slice(0, -1) : ring;
-        if (vertices.length > 0) {
-          styles.push(
-            new Style({
-              geometry: new MultiPoint(vertices),
-              image: new CircleStyle({
-                radius: 6.5,
-                fill: new Fill({ color: '#ffffff' }),
-                stroke: new Stroke({ color: '#0B1E6D', width: 2.5 }),
-              }),
-              zIndex: 40,
-            }),
-          );
-        }
+      const ring = geom.getCoordinates()[0] ?? [];
+      const vertices = ring.length > 1 ? ring.slice(0, -1) : ring;
+      const latLngs = vertices.map(olParaLatLng);
 
-        const latLngs = vertices.map(olParaLatLng);
+      if (sel && vertices.length > 0) {
+        styles.push(
+          new Style({
+            geometry: new MultiPoint(vertices),
+            image: new CircleStyle({
+              radius: opcoes.modoExcluirVertice ? 8.5 : 6.5,
+              fill: new Fill({ color: opcoes.modoExcluirVertice ? '#FEE2E2' : '#ffffff' }),
+              stroke: new Stroke({
+                color: opcoes.modoExcluirVertice ? '#DC2626' : '#0B1E6D',
+                width: 2.5,
+              }),
+            }),
+            zIndex: 45,
+          }),
+        );
+      }
+
+      if (exibirMedidas && latLngs.length >= 3) {
         for (const lado of calcularLados(latLngs, true)) {
           styles.push(
             new Style({
@@ -252,6 +295,22 @@ export function criarFuncaoEstiloFormaOl(getSelecionadaId: () => string | null) 
             }),
           );
         }
+
+        const areaAtual = calcularAreaMetrosQuadrados(latLngs);
+        const centro = calcularCentroide(latLngs);
+        styles.push(
+          new Style({
+            geometry: new Point(latLngParaOl(centro)),
+            text: new Text({
+              text: `${formatarNumero(areaAtual, 1)} m²`,
+              font: '700 11px "Plus Jakarta Sans", system-ui, sans-serif',
+              fill: new Fill({ color: '#ffffff' }),
+              backgroundFill: new Fill({ color: 'rgba(11, 30, 109, 0.88)' }),
+              padding: [2, 6, 2, 6],
+            }),
+            zIndex: 52,
+          }),
+        );
       }
 
       return styles;
@@ -263,19 +322,24 @@ export function criarFuncaoEstiloFormaOl(getSelecionadaId: () => string | null) 
           stroke: new Stroke({ color: stroke, width: sel ? 4.5 : 3 }),
         }),
       ];
+      const pts = geom.getCoordinates();
       if (sel) {
-        const pts = geom.getCoordinates();
         styles.push(
           new Style({
             geometry: new MultiPoint(pts),
             image: new CircleStyle({
-              radius: 6,
-              fill: new Fill({ color: '#ffffff' }),
-              stroke: new Stroke({ color: '#0B1E6D', width: 2.5 }),
+              radius: opcoes.modoExcluirVertice ? 8.5 : 6,
+              fill: new Fill({ color: opcoes.modoExcluirVertice ? '#FEE2E2' : '#ffffff' }),
+              stroke: new Stroke({
+                color: opcoes.modoExcluirVertice ? '#DC2626' : '#0B1E6D',
+                width: 2.5,
+              }),
             }),
-            zIndex: 40,
+            zIndex: 45,
           }),
         );
+      }
+      if (exibirMedidas) {
         const latLngs = pts.map(olParaLatLng);
         for (const lado of calcularLados(latLngs, false)) {
           styles.push(
@@ -304,17 +368,34 @@ export function criarFuncaoEstiloFormaOl(getSelecionadaId: () => string | null) 
         fill: new Fill({ color: fill }),
         stroke: new Stroke({ color: stroke, width: sel ? 3 : 2 }),
       }),
+      text: exibirMedidas
+        ? new Text({
+            text: dem.rotulo,
+            font: '700 11px "Plus Jakarta Sans", system-ui, sans-serif',
+            fill: new Fill({ color: '#0B1E6D' }),
+            backgroundFill: new Fill({ color: 'rgba(255, 255, 255, 0.94)' }),
+            backgroundStroke: new Stroke({ color: '#C9D0DE', width: 1 }),
+            padding: [2, 5, 2, 5],
+            offsetY: -16,
+          })
+        : undefined,
     });
   };
 }
 
-export function criarFuncaoEstiloPlacaOl(getSelecionadaId: () => string | null) {
+export function criarFuncaoEstiloPlacaOl(getOpcoes: () => OpcoesEstiloFormaOl) {
   return (feature: Feature): Style => {
+    const opcoes = getOpcoes();
     const demId = feature.get('demId') as string | undefined;
-    const sel = demId != null && demId === getSelecionadaId();
+    const sel = demId != null && demId === opcoes.selecionadaId;
     return new Style({
-      fill: new Fill({ color: hexParaRgba('#0B1E6D', sel ? 0.85 : 0.72) }),
-      stroke: new Stroke({ color: sel ? '#FFC400' : '#93C5FD', width: sel ? 1.5 : 1 }),
+      fill: new Fill({
+        color: hexParaRgba(opcoes.modoApagar ? '#DC2626' : '#0B1E6D', sel ? 0.85 : 0.72),
+      }),
+      stroke: new Stroke({
+        color: opcoes.modoApagar ? '#FCA5A5' : sel ? '#FFC400' : '#93C5FD',
+        width: sel ? 1.5 : 1,
+      }),
     });
   };
 }

@@ -60,11 +60,15 @@ export function MiniMapaSatelite({
 
     const formasLayer = new VectorLayer({
       source: formasSource,
-      style: (f) => criarFuncaoEstiloFormaOl(() => null)(f as Feature),
+      style: (f) =>
+        criarFuncaoEstiloFormaOl(() => ({ selecionadaId: null, mostrarTodasMedidas: true }))(
+          f as Feature,
+        ),
     });
     const placasLayer = new VectorLayer({
       source: placasSource,
-      style: (f) => criarFuncaoEstiloPlacaOl(() => null)(f as Feature),
+      style: (f) =>
+        criarFuncaoEstiloPlacaOl(() => ({ selecionadaId: null }))(f as Feature),
     });
     const pinoLayer = new VectorLayer({
       source: pinoSource,
